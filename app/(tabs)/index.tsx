@@ -128,12 +128,8 @@ export default function HomeScreen() {
 
   const onRefresh = () => {
     setDismissedOfferId(null);
-    refreshAll();
+    refreshAll({ force: true });
   };
-
-  useEffect(() => {
-    refreshAll();
-  }, []);
 
   const isDeliveryFailed = useCallback((delivery: any): boolean => {
     if (!delivery) return false;
@@ -823,33 +819,18 @@ export default function HomeScreen() {
                   backgroundColor: colors.card,
                   borderColor: isDark ? "#222222" : colors.border,
                   shadowColor: isDark ? "transparent" : "#6750A4",
+                  alignItems: "stretch",
+                  gap: 12,
                 },
               ]}
             >
-              <View style={styles.emptyIconWrap}>
-                <MaterialCommunityIcons
-                  name="radar"
-                  size={32}
-                  color={isDark ? "#FFFFFF" : "#6750A4"}
-                />
-                <View
-                  style={[
-                    styles.emptyPulseDot,
-                    { borderColor: isDark ? "#FFFFFF" : "#6750A4" },
-                  ]}
-                />
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <View style={{ width: 120, height: 18, borderRadius: 6, backgroundColor: surfaceAlt }} />
+                <View style={{ width: 64, height: 22, borderRadius: 11, backgroundColor: brandSoftBg }} />
               </View>
-              <Text
-                style={[
-                  styles.emptyTitle,
-                  { color: isDark ? colors.text : "#6750A4" },
-                ]}
-              >
-                {t("searchingForOrders")}
-              </Text>
-              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-                {t("lookingForDeliveries")}
-              </Text>
+              <View style={{ width: "85%", height: 14, borderRadius: 6, backgroundColor: surfaceAlt }} />
+              <View style={{ width: "60%", height: 14, borderRadius: 6, backgroundColor: surfaceAlt }} />
+              <View style={{ height: 42, borderRadius: 12, backgroundColor: brandSoftBg, marginTop: 4 }} />
             </View>
           ) : (
             <View

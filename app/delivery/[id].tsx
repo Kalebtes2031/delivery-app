@@ -625,6 +625,122 @@ export default function DeliveryDetailScreen() {
           </View>
         </View>
 
+        {/* --- DELIVERY DESTINATION & SPECIFIC ADDRESS CARD --- */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              borderWidth: isDark ? 1 : 0,
+            },
+          ]}
+        >
+          <View style={styles.cardHeaderRow}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Ionicons name="location" size={14} color="#67504" />
+              <Text style={[styles.cardLabel, { color: colors.textMuted }]}>
+                {t("deliveryDestination", "DELIVERY DESTINATION")}
+              </Text>
+            </View>
+            {/* {delivery.customer_lat && delivery.customer_lon && (
+              <TouchableOpacity
+                onPress={() => {
+                  const url = `https://www.google.com/maps/dir/?api=1&destination=${delivery.customer_lat},${delivery.customer_lon}`;
+                  Linking.openURL(url);
+                }}
+                style={[
+                  styles.categoryBadge,
+                  { backgroundColor: isDark ? "#1A1A1A" : "#ECFDF5" },
+                ]}
+              >
+                <Text style={[styles.categoryText, { color: "#10B981" }]}>
+                  {t("openInMaps", "Maps ↗")}
+                </Text>
+              </TouchableOpacity>
+            )} */}
+          </View>
+
+          {/* General Area */}
+          <Text
+            style={{
+              fontSize: 14,
+              fontWeight: "600",
+              color: colors.text,
+              marginBottom: 8,
+            }}
+          >
+            {delivery.customer_neighborhood ||
+              delivery.customer_address ||
+              t("customerLocation", "Customer Location")}
+          </Text>
+
+          {/* Specific Address / House Number callout box */}
+          <View
+            style={{
+              backgroundColor: isDark
+                ? (delivery.customer_house_number ? "#1C2E24" : "#1A1A1A")
+                : (delivery.customer_house_number ? "#F0FDF4" : "#F8FAFC"),
+              borderColor: isDark
+                ? (delivery.customer_house_number ? "#10B981" : "#333")
+                : (delivery.customer_house_number ? "#A7F3D0" : "#E2E8F0"),
+              borderWidth: 1,
+              borderRadius: 14,
+              padding: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <View
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: delivery.customer_house_number
+                  ? (isDark ? "#064E3B" : "#DCFCE7")
+                  : (isDark ? "#2A2A2A" : "#F1F5F9"),
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons
+                name="home"
+                size={16}
+                color={delivery.customer_house_number ? "#10B981" : colors.textMuted}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: "700",
+                  color: delivery.customer_house_number
+                    ? (isDark ? "#6EE7B7" : "#047857")
+                    : colors.textMuted,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                }}
+              >
+                {t("specificAddress", "Specific Address / House No.")}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "700",
+                  color: delivery.customer_house_number
+                    ? colors.text
+                    : colors.textMuted,
+                  marginTop: 2,
+                }}
+              >
+                {delivery.customer_house_number ||
+                  t("noSpecificAddress", "Not specified (rely on GPS pin)")}
+              </Text>
+            </View>
+          </View>
+        </View>
+
         {/* --- ITEM LIST --- */}
         <View
           style={[

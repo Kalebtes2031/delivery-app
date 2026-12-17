@@ -100,6 +100,7 @@ export interface DeliveryAssignment {
   customer_email: string | null;
   customer_image: string | null;
   customer_address?: string | null;
+  customer_house_number?: string | null;
   customer_sub_city?: string | null;
   customer_city?: string | null;
   customer_woreda?: string | null;

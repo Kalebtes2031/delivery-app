@@ -1,6 +1,15 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { login as loginApi, getMe, toggleDeliveryStatus } from '@/services/api';
+import { useDelivery } from '@/context/DeliveryContext';
+import {
+  clearTokens,
+  getAccessToken,
+  getStoredUserProfile,
+  migrateLegacyTokens,
+  removeStoredUserProfile,
+  setStoredUserProfile,
+  setTokens,
+} from '@/services/secureTokenStorage';
 import type { User } from '@/types';
 
 interface AuthContextType {
@@ -23,49 +32,101 @@ const AuthContext = createContext<AuthContextType>({
   toggleOnlineStatus: async () => { },
 });
 
+function isSessionExpiredError(error: any): boolean {
+  return (
+    error?.message === 'SESSION_EXPIRED' ||
+    error?.response?.status === 401
+  );
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const { refreshAll, resetDeliveryState } = useDelivery();
 
-  // Check for existing session on mount
+  // Check for existing session on mount (cache-first from SecureStore)
   useEffect(() => {
-    checkAuth();
-  }, []);
+    let isMounted = true;
 
-  const checkAuth = async () => {
-    try {
-      const token = await AsyncStorage.getItem('access');
-      if (token) {
-        const { data } = await getMe();
-        setUser(data);
+    const checkAuth = async () => {
+      try {
+        await migrateLegacyTokens();
+        const [token, cachedUser] = await Promise.all([
+          getAccessToken(),
+          getStoredUserProfile(),
+        ]);
+
+        if (!token) {
+          await removeStoredUserProfile();
+          if (isMounted) setIsLoading(false);
+          return;
+        }
+
+        // Restore cached profile immediately so app opens without blocking on getMe()
+        if (cachedUser && isMounted) {
+          setUser(cachedUser);
+          setIsLoading(false);
+          void refreshAll();
+        }
+
+        try {
+          const { data } = await getMe();
+          if (!isMounted) return;
+          setUser(data);
+          await setStoredUserProfile(data);
+          if (!cachedUser) {
+            void refreshAll();
+          }
+        } catch (error: any) {
+          if (!isMounted) return;
+          if (isSessionExpiredError(error)) {
+            await Promise.all([clearTokens(), removeStoredUserProfile()]);
+            resetDeliveryState();
+            setUser(null);
+          }
+          // On transient network errors with a cached profile, keep the session alive.
+        }
+      } catch {
+        console.log('No valid session found');
+        await Promise.all([clearTokens(), removeStoredUserProfile()]);
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
       }
-    } catch (error) {
-      console.log('No valid session found');
-      await AsyncStorage.multiRemove(['access', 'refresh']);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    };
+
+    checkAuth();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshAll, resetDeliveryState]);
 
   const login = useCallback(async (username: string, password: string) => {
     const { data: tokens } = await loginApi(username, password);
-    await AsyncStorage.setItem('access', tokens.access);
-    await AsyncStorage.setItem('refresh', tokens.refresh);
+    await setTokens(tokens.access, tokens.refresh);
+
+    // Prefetch deliveries & stats in parallel with getMe() instead of waiting for HomeScreen mount
+    void refreshAll({ force: true });
 
     const { data: userData } = await getMe();
+    await setStoredUserProfile(userData);
     setUser(userData);
-  }, []);
+  }, [refreshAll]);
 
   const logout = useCallback(async () => {
-    await AsyncStorage.multiRemove(['access', 'refresh']);
+    await Promise.all([clearTokens(), removeStoredUserProfile()]);
+    resetDeliveryState();
     setUser(null);
-  }, []);
+  }, [resetDeliveryState]);
 
   const refreshUser = useCallback(async () => {
     try {
       const { data } = await getMe();
       setUser(data);
-    } catch (error) {
+      await setStoredUserProfile(data);
+    } catch {
       console.log('Failed to refresh user');
     }
   }, []);

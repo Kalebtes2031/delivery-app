@@ -1,14 +1,14 @@
 {
   "project_info": {
-    "project_number": "860762669004",
-    "project_id": "qine-delivery-tracking",
-    "firebase_url": "https://qine-delivery-tracking-default-rtdb.europe-west1.firebasedatabase.app",
-    "storage_bucket": "qine-delivery-tracking.firebasestorage.app"
+    "project_number": "644577897885",
+    "firebase_url": "https://elilita-app-default-rtdb.firebaseio.com",
+    "project_id": "elilita-app",
+    "storage_bucket": "elilita-app.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:860762669004:android:c818f537f76745830d6769",
+        "mobilesdk_app_id": "1:644577897885:android:92ef2bfbe796971fe79374",
         "android_client_info": {
           "package_name": "com.active.deliveryapp"
         }
@@ -16,7 +16,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDBSCXeVu3DVRHS5CDyCwB5xpsqvdiyDAY"
+          "current_key": "AIzaSyDsgZ8cwlg7cYUq98FNoabsz0jzNQBkxKc"
         }
       ],
       "services": {
@@ -27,7 +27,7 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:860762669004:android:38dfad2fe19bd78b0d6769",
+        "mobilesdk_app_id": "1:644577897885:android:f5f46b06ebc34646e79374",
         "android_client_info": {
           "package_name": "com.active.superapp"
         }
@@ -35,7 +35,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDBSCXeVu3DVRHS5CDyCwB5xpsqvdiyDAY"
+          "current_key": "AIzaSyDsgZ8cwlg7cYUq98FNoabsz0jzNQBkxKc"
         }
       ],
       "services": {

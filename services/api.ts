@@ -1,6 +1,11 @@
 import axios from 'axios';
 import Config from '@/constants/Config';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  clearTokens,
+  getAccessToken,
+  getRefreshToken,
+  setTokens,
+} from '@/services/secureTokenStorage';
 import type { DeliveryAssignment, DeliveryStatus, LoginResponse, User, DeliveryReviewsResponse, DriverEarningItem, DriverEarningsSummary, DriverPayout } from '@/types';
 
 // ── Axios Instance ──
@@ -17,7 +22,7 @@ const api = axios.create({
 
 api.interceptors.request.use(
   async (config) => {
-    const token = await AsyncStorage.getItem('access');
+    const token = await getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -26,44 +31,64 @@ api.interceptors.request.use(
   (error) => Promise.reject(error),
 );
 
-// ── Response Interceptor: Auto-refresh on 401 ──
+// ── Response Interceptor: Auto-refresh on 401 (with concurrent refresh lock) ──
+
+let refreshPromise: Promise<string> | null = null;
+
+async function refreshAccessToken(): Promise<string> {
+  if (refreshPromise) {
+    return refreshPromise;
+  }
+
+  refreshPromise = (async () => {
+    const refreshToken = await getRefreshToken();
+    if (!refreshToken) {
+      await clearTokens();
+      throw new Error('SESSION_EXPIRED');
+    }
+
+    const { data } = await axios.post(
+      `${Config.API_URL}/auth/jwt/refresh/`,
+      { refresh: refreshToken },
+    );
+
+    if (!data?.access) {
+      throw new Error('No access token in response');
+    }
+
+    await setTokens(data.access, data.refresh);
+    return data.access as string;
+  })();
+
+  try {
+    return await refreshPromise;
+  } catch {
+    await clearTokens();
+    throw new Error('SESSION_EXPIRED');
+  } finally {
+    refreshPromise = null;
+  }
+}
 
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status !== 401 || originalRequest._retry) {
+    if (error.response?.status !== 401 || originalRequest?._retry) {
       return Promise.reject(error);
     }
 
     originalRequest._retry = true;
 
     try {
-      const refreshToken = await AsyncStorage.getItem('refresh');
-
-      if (!refreshToken) {
-        await AsyncStorage.multiRemove(['access', 'refresh']);
-        return Promise.reject(new Error('SESSION_EXPIRED'));
-      }
-
-      const { data } = await axios.post(
-        `${Config.API_URL}/auth/jwt/refresh/`,
-        { refresh: refreshToken }
-      );
-
-      if (data.access) {
-        await AsyncStorage.setItem('access', data.access);
-        originalRequest.headers.Authorization = `Bearer ${data.access}`;
-        return api(originalRequest);
-      } else {
-        throw new Error('No access token in response');
-      }
+      const newAccessToken = await refreshAccessToken();
+      originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
+      return api(originalRequest);
     } catch (refreshError) {
-      await AsyncStorage.multiRemove(['access', 'refresh']);
-      return Promise.reject(new Error('SESSION_EXPIRED'));
+      return Promise.reject(refreshError);
     }
-  }
+  },
 );
 
 // ── Authentication ──

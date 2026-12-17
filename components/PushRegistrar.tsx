@@ -39,7 +39,7 @@ export default function PushRegistrar() {
       });
 
       // Automatically refresh deliveries and stats when notification arrives in foreground
-      refreshAll();
+      refreshAll({ force: true });
     });
     const unsubRefresh = setupTokenRefresh();
 

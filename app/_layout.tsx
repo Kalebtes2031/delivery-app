@@ -83,11 +83,11 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AppThemeProvider>
-        <AuthProvider>
-          <DeliveryProvider>
+        <DeliveryProvider>
+          <AuthProvider>
             <RootLayoutNav />
-          </DeliveryProvider>
-        </AuthProvider>
+          </AuthProvider>
+        </DeliveryProvider>
       </AppThemeProvider>
     </GestureHandlerRootView>
   );

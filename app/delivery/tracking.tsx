@@ -664,6 +664,65 @@ export default function DriverTrackingScreen() {
                 </TouchableOpacity>
               </View>
 
+              {/* Destination & Specific Address Banner */}
+              <View
+                style={[
+                  styles.trackingAddressCard,
+                  {
+                    backgroundColor: isDark ? colors.surface : "#F8FAFC",
+                    borderColor: colors.border,
+                    borderWidth: 1,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.trackingAddressIconWrapper,
+                    {
+                      backgroundColor: delivery?.customer_house_number
+                        ? (isDark ? "#064E3B" : "#ECFDF5")
+                        : (isDark ? "#2A2A2A" : "#F1F5F9"),
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="home"
+                    size={15}
+                    color={delivery?.customer_house_number ? "#10B981" : "#6750A4"}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.trackingAddressLabel,
+                      {
+                        color: delivery?.customer_house_number
+                          ? (isDark ? "#6EE7B7" : "#047857")
+                          : colors.textMuted,
+                      },
+                    ]}
+                  >
+                    {delivery?.customer_house_number
+                      ? t("specificAddress", "Specific Address / House No.")
+                      : t("customerLocation", "Delivery Destination")}
+                  </Text>
+                  <Text
+                    style={[styles.trackingAddressValue, { color: colors.text }]}
+                    numberOfLines={2}
+                  >
+                    {delivery?.customer_house_number
+                      ? `${delivery.customer_house_number}${
+                          delivery?.customer_neighborhood
+                            ? ` (${delivery.customer_neighborhood})`
+                            : ""
+                        }`
+                      : delivery?.customer_neighborhood ||
+                        delivery?.customer_address ||
+                        t("noSpecificAddress", "Follow GPS map pin")}
+                  </Text>
+                </View>
+              </View>
+
               {delivery?.status === "pending" && (
                 <View style={styles.acceptSlideContainer}>
                   <SlideToConfirm
@@ -788,6 +847,65 @@ export default function DriverTrackingScreen() {
                   >
                     <Ionicons name="call" size={18} color="#fff" />
                   </TouchableOpacity>
+                </View>
+
+                {/* Destination & Specific Address Banner */}
+                <View
+                  style={[
+                    styles.trackingAddressCard,
+                    {
+                      backgroundColor: isDark ? colors.surface : "#F8FAFC",
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.trackingAddressIconWrapper,
+                      {
+                        backgroundColor: delivery?.customer_house_number
+                          ? (isDark ? "#064E3B" : "#ECFDF5")
+                          : (isDark ? "#2A2A2A" : "#F1F5F9"),
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="home"
+                      size={15}
+                      color={delivery?.customer_house_number ? "#10B981" : "#6750A4"}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={[
+                        styles.trackingAddressLabel,
+                        {
+                          color: delivery?.customer_house_number
+                            ? (isDark ? "#6EE7B7" : "#047857")
+                            : colors.textMuted,
+                        },
+                      ]}
+                    >
+                      {delivery?.customer_house_number
+                        ? t("specificAddress", "Specific Address / House No.")
+                        : t("customerLocation", "Delivery Destination")}
+                    </Text>
+                    <Text
+                      style={[styles.trackingAddressValue, { color: colors.text }]}
+                      numberOfLines={2}
+                    >
+                      {delivery?.customer_house_number
+                        ? `${delivery.customer_house_number}${
+                            delivery?.customer_neighborhood
+                              ? ` (${delivery.customer_neighborhood})`
+                              : ""
+                          }`
+                        : delivery?.customer_neighborhood ||
+                          delivery?.customer_address ||
+                          t("noSpecificAddress", "Follow GPS map pin")}
+                    </Text>
+                  </View>
                 </View>
               </View>
 
@@ -1011,6 +1129,32 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     justifyContent: "center",
     alignItems: "center",
+  },
+  trackingAddressCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 10,
+    borderRadius: 14,
+    marginTop: 10,
+  },
+  trackingAddressIconWrapper: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  trackingAddressLabel: {
+    fontSize: 10,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  trackingAddressValue: {
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 2,
   },
   customerImageContainer: {
     width: 50,

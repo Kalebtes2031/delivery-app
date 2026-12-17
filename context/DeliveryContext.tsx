@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
 import {
   getDeliveries,
   getDriverStats,
@@ -8,7 +8,13 @@ import {
 import type { DeliveryAssignment, DeliveryStatus } from '@/types';
 import type { DriverStats } from '@/constants/deliveryConstants';
 
+const STALE_MS = 30_000;
+
 // ── Context Interface ──
+
+interface RefreshOptions {
+  force?: boolean;
+}
 
 interface DeliveryContextType {
   // State
@@ -21,7 +27,8 @@ interface DeliveryContextType {
   // Actions
   refreshDeliveries: (status?: DeliveryStatus) => Promise<void>;
   refreshStats: () => Promise<void>;
-  refreshAll: () => Promise<void>;
+  refreshAll: (options?: RefreshOptions) => Promise<void>;
+  resetDeliveryState: () => void;
   getDeliveryById: (id: number) => Promise<DeliveryAssignment>;
   advanceStatus: (id: number, nextStatus: DeliveryStatus) => Promise<DeliveryAssignment>;
 }
@@ -43,6 +50,7 @@ const DeliveryContext = createContext<DeliveryContextType>({
   refreshDeliveries: async () => {},
   refreshStats: async () => {},
   refreshAll: async () => {},
+  resetDeliveryState: () => {},
   getDeliveryById: async () => ({} as DeliveryAssignment),
   advanceStatus: async () => ({} as DeliveryAssignment),
 });
@@ -58,6 +66,8 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
 
   // Cache for individual delivery details (keyed by id)
   const [detailCache, setDetailCache] = useState<Record<number, DeliveryAssignment>>({});
+  const inFlightRef = useRef<Promise<void> | null>(null);
+  const lastFetchedAtRef = useRef<number>(0);
 
   // ── Fetch all deliveries (optionally filtered by status) ──
   const refreshDeliveries = useCallback(async (status?: DeliveryStatus) => {
@@ -89,16 +99,48 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // ── Fetch both deliveries and stats in parallel ──
-  const refreshAll = useCallback(async () => {
-    setIsRefreshing(true);
-    try {
-      await Promise.all([refreshDeliveries(), refreshStats()]);
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+  // ── Fetch both deliveries and stats in parallel (deduplicated + staleTime) ──
+  const refreshAll = useCallback(async (options?: RefreshOptions) => {
+    const force = options?.force ?? false;
+
+    if (inFlightRef.current) {
+      return inFlightRef.current;
     }
+
+    if (
+      !force &&
+      lastFetchedAtRef.current > 0 &&
+      Date.now() - lastFetchedAtRef.current < STALE_MS
+    ) {
+      return;
+    }
+
+    const request = (async () => {
+      setIsRefreshing(true);
+      try {
+        await Promise.all([refreshDeliveries(), refreshStats()]);
+        lastFetchedAtRef.current = Date.now();
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+        inFlightRef.current = null;
+      }
+    })();
+
+    inFlightRef.current = request;
+    return request;
   }, [refreshDeliveries, refreshStats]);
+
+  const resetDeliveryState = useCallback(() => {
+    inFlightRef.current = null;
+    lastFetchedAtRef.current = 0;
+    setDeliveries([]);
+    setDriverStats(DEFAULT_STATS);
+    setDetailCache({});
+    setError(null);
+    setIsLoading(true);
+    setIsRefreshing(false);
+  }, []);
 
   // ── Get a single delivery by ID (cache-first, then fetch) ──
   const getDeliveryById = useCallback(async (id: number): Promise<DeliveryAssignment> => {
@@ -151,6 +193,7 @@ export function DeliveryProvider({ children }: { children: React.ReactNode }) {
         refreshDeliveries,
         refreshStats,
         refreshAll,
+        resetDeliveryState,
         getDeliveryById,
         advanceStatus,
       }}
