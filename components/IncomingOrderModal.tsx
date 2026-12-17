@@ -10,6 +10,7 @@ import {
   Dimensions,
   Animated,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -214,25 +215,46 @@ export default function IncomingOrderModal({
     return () => clearInterval(interval);
   }, [visible, delivery?.id]);
 
+  // ── FIXED: handleAccept ──
+  // - handledRef is set ONLY AFTER both the API call and the parent's
+  //   refresh succeed, so a failed accept can be retried.
+  // - Any failure now bubbles up and shows an Alert with a real message.
   const handleAccept = async () => {
     if (!delivery || loadingAction) return;
-    handledRef.current[delivery.id] = true;
     setLoadingAction('accept');
     try {
       await onAccept(delivery.id);
+      // Only mark handled after success
+      handledRef.current[delivery.id] = true;
       setShowMapPreview(false);
+    } catch (err: any) {
+      const message =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Failed to accept order. Please try again.';
+      Alert.alert('Accept failed', message);
     } finally {
       setLoadingAction(null);
     }
   };
 
+  // ── FIXED: handleDecline ──
+  // Same pattern as handleAccept — retry-safe + user-visible errors.
   const handleDecline = async () => {
     if (!delivery || loadingAction) return;
-    handledRef.current[delivery.id] = true;
     setLoadingAction('decline');
     try {
       await onDecline(delivery.id, 'Declined by driver', 'declined');
+      handledRef.current[delivery.id] = true;
       setShowMapPreview(false);
+    } catch (err: any) {
+      const message =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Failed to decline order. Please try again.';
+      Alert.alert('Decline failed', message);
     } finally {
       setLoadingAction(null);
     }
@@ -370,9 +392,6 @@ export default function IncomingOrderModal({
                 <Text style={styles.earningLabel}>Estimated Payout</Text>
                 <Text style={styles.earningValue}>{earning} ETB</Text>
               </View>
-              {/* <View style={styles.earningIconWrapper}>
-                <MaterialCommunityIcons name="cash-multiple" size={24} color="#16A34A" />
-              </View> */}
             </View>
 
             <View style={styles.distanceBox}>
@@ -387,9 +406,6 @@ export default function IncomingOrderModal({
                   </Text>
                 )}
               </View>
-              {/* <View style={styles.distanceIconWrapper}>
-                <MaterialCommunityIcons name="map-marker-distance" size={24} color="#6750A4" />
-              </View> */}
             </View>
           </View>
 

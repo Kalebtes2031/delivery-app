@@ -11,6 +11,7 @@ import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -34,6 +35,128 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 const { width } = Dimensions.get("window");
 
+// ── Memoized delivery summary row ──────────────────────────────────────────
+// Prevents all 5 rows from re-rendering on every HomeScreen state change.
+const DeliverySummaryRow = memo(function DeliverySummaryRow({
+  delivery,
+  displayStatus,
+  colors,
+  isDark,
+  brand,
+  summaryBorder,
+  onPress,
+  t,
+}: {
+  delivery: any;
+  displayStatus: string;
+  colors: any;
+  isDark: boolean;
+  brand: string;
+  summaryBorder: string;
+  onPress: () => void;
+  t: any;
+}) {
+  const config =
+    STATUS_CONFIG[displayStatus] || STATUS_CONFIG.pending;
+
+  return (
+    <TouchableOpacity
+      style={[
+        styles.summaryItem,
+        {
+          backgroundColor: colors.card,
+          borderColor: summaryBorder,
+        },
+      ]}
+      onPress={onPress}
+    >
+      <View style={styles.summaryItemWrapper}>
+        <View style={styles.summaryLeft}>
+          {delivery.customer_image ? (
+            <Image
+              source={{ uri: delivery.customer_image }}
+              style={styles.customerAvatar}
+            />
+          ) : (
+            <View
+              style={[
+                styles.avatarPlaceholder,
+                {
+                  backgroundColor: isDark ? "#1A1A1A" : "#F1F5F9",
+                  borderColor: isDark ? "#333333" : "#E5E7EB",
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.avatarPlaceholderText,
+                  { color: brand },
+                ]}
+              >
+                {delivery.customer_name?.charAt(0) || "C"}
+              </Text>
+            </View>
+          )}
+          <View
+            style={[
+              styles.summaryAccentBar,
+              {
+                backgroundColor: isDark ? "#6750A4" : "#6750A4",
+                opacity: isDark ? 0.7 : 0.5,
+              },
+            ]}
+          />
+          <View style={styles.customerInfo}>
+            <Text
+              style={[
+                styles.summaryCustomerName,
+                { color: isDark ? "#6750A4" : "#6750A4" },
+              ]}
+              numberOfLines={1}
+            >
+              {delivery.customer_name || t("customer")}
+            </Text>
+            <Text
+              style={[
+                styles.summaryCustomerEmail,
+                { color: colors.textMuted },
+              ]}
+              numberOfLines={1}
+            >
+              {delivery.customer_email || t("noEmailProvided")}
+            </Text>
+          </View>
+        </View>
+        <View
+          style={[
+            styles.statusBadge,
+            { backgroundColor: config.bg },
+          ]}
+        >
+          <MaterialCommunityIcons
+            name={config.icon}
+            size={14}
+            color={config.text}
+          />
+          <Text style={[styles.statusText, { color: config.text }]}>
+            {displayStatus === "pending"
+              ? t("assigned")
+              : displayStatus === "out_for_delivery"
+                ? t("inTransit")
+                : displayStatus === "delivered"
+                  ? t("completed")
+                  : displayStatus === "failed"
+                    ? t("failed")
+                    : displayStatus === "declined"
+                      ? t("declined")
+                      : t(`status.${displayStatus}`).toUpperCase()}
+          </Text>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+});
+
 export default function HomeScreen() {
   const router = useRouter();
   const { colors, isDark } = useAppTheme();
@@ -51,7 +174,6 @@ export default function HomeScreen() {
   const isAmharic = i18n.language?.startsWith("am");
 
   // ─── Dark-mode aware design tokens ───────────────────────────────
-  // LIGHT MODE: Unchanged (Purple). DARK MODE: Neutral grays/black (NO PURPLE)
   const brand = isDark ? "#FFFFFF" : "#6750A4";
   const brandBg = isDark ? "#222222" : "#FAF5FF";
   const brandSoftBg = isDark ? "#1A1A1A" : "#F5F0FF";
@@ -61,7 +183,6 @@ export default function HomeScreen() {
   const lightBorder = isDark ? "#2A2A2A" : "#F0F2F5";
   const summaryBorder = isDark ? "#2A2A2A" : "#cbd4e2";
 
-  // Dark mode uses pure black to match header, light mode uses brand purple
   const heroBg = isDark ? "#6750A4" : "#6750A4";
   const heroShadow = isDark ? "#000000" : "#6750A4";
   const heroBorder = isDark ? "#222222" : "#EDE9FE";
@@ -69,30 +190,41 @@ export default function HomeScreen() {
   // Animation
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(20)).current;
+  // Play the intro animation ONCE per mount — not on every tab focus
+  const hasAnimatedRef = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
       refreshAll();
-      fadeAnim.setValue(0);
-      slideAnim.setValue(20);
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-        Animated.timing(slideAnim, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-      ]).start();
+
+      if (!hasAnimatedRef.current) {
+        hasAnimatedRef.current = true;
+        Animated.parallel([
+          Animated.timing(fadeAnim, {
+            toValue: 1,
+            duration: 250,
+            useNativeDriver: true,
+          }),
+          Animated.timing(slideAnim, {
+            toValue: 0,
+            duration: 300,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }
     }, [refreshAll, fadeAnim, slideAnim]),
   );
 
+  // App-state resume refresh — debounced so rapid background/foreground
+  // toggles don't stack requests on top of focus refreshes.
+  const lastAppStateRefreshRef = useRef(0);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextAppState) => {
-      if (nextAppState === "active") {
+      if (
+        nextAppState === "active" &&
+        Date.now() - lastAppStateRefreshRef.current > 10_000
+      ) {
+        lastAppStateRefreshRef.current = Date.now();
         refreshAll();
       }
     });
@@ -152,6 +284,18 @@ export default function HomeScreen() {
   );
   const pendingOffer = deliveries.find((d) => d.status === "pending");
 
+  // Recent 5 deliveries — sorted on a COPY, memoized so we don't re-sort
+  // and don't mutate the context array on every render.
+  const recentDeliveries = useMemo(() => {
+    return [...deliveries]
+      .sort(
+        (a, b) =>
+          new Date(b.assigned_at).getTime() -
+          new Date(a.assigned_at).getTime(),
+      )
+      .slice(0, 5);
+  }, [deliveries]);
+
   const storeBatchGroups = useMemo(() => {
     const candidates = deliveries.filter((d) =>
       ["accepted", "picked_up"].includes(d.status),
@@ -190,13 +334,13 @@ export default function HomeScreen() {
   const isEnRouteOffer =
     inTransitDeliveries.length > 0 && !!latestPendingAttempt?.expires_at;
 
-  const handleAcceptOffer = async (id: number) => {
-    try {
-      await updateDeliveryStatus(id, "accepted");
-      refreshAll();
-    } catch (e) {
-      console.error("Failed to accept delivery", e);
-    }
+   const handleAcceptOffer = async (id: number) => {
+    // Let errors bubble up to the modal (which shows an Alert with a real
+    // message) — do NOT swallow them.
+    await updateDeliveryStatus(id, "accepted");
+    // Force a refetch so the delivery's new status ('accepted') lands in
+    // context and pendingOffer becomes undefined → the modal closes.
+    await refreshAll({ force: true });
   };
 
   const handleDeclineOffer = async (
@@ -204,13 +348,9 @@ export default function HomeScreen() {
     reason: string = "Declined by driver",
     action: "declined" | "expired" = "declined",
   ) => {
-    try {
-      const statusToSend = action === "expired" ? "expired" : "declined";
-      await updateDeliveryStatus(id, statusToSend, reason, action);
-      refreshAll();
-    } catch (e) {
-      console.error("Failed to decline delivery", e);
-    }
+    const statusToSend = action === "expired" ? "expired" : "declined";
+    await updateDeliveryStatus(id, statusToSend, reason, action);
+    await refreshAll({ force: true });
   };
 
   const getStatusColor = (status: string) => {
@@ -358,7 +498,7 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            {/* Curved bottom right corner effect - FIXED to match pure black header */}
+            {/* Curved bottom right corner effect */}
             <View
               style={{
                 position: "absolute",
@@ -429,9 +569,8 @@ export default function HomeScreen() {
                   styles.statCard,
                   {
                     backgroundColor: colors.card,
-                    // Dark mode: neutral border, Light mode: colored border
                     borderColor: isDark ? "#222222" : stat.color + "20",
-                    shadowColor: isDark ? "transparent" : stat.color, // No shadow in dark
+                    shadowColor: isDark ? "transparent" : stat.color,
                     zIndex: 10,
                   },
                 ]}
@@ -439,7 +578,6 @@ export default function HomeScreen() {
                 disabled={!stat.onPress}
                 activeOpacity={0.7}
               >
-                {/* Dark mode: neutral icon bg, Light mode: colored tint */}
                 <View
                   style={[
                     styles.statIconCircle,
@@ -485,7 +623,6 @@ export default function HomeScreen() {
           {/* --- SECTION 3: ACTIVE TASK HERO --- */}
           <View style={styles.sectionHeader}>
             <View style={styles.sectionTitleWrapper}>
-              {/* Dark mode: White accent, Light mode: Purple accent */}
               <View
                 style={[
                   styles.sectionAccentBar,
@@ -610,7 +747,7 @@ export default function HomeScreen() {
               >
                 <Text
                   style={{
-                    color: isDark ? "#6750A4" : "#fff",
+                    color: isDark ? "#ffffff" : "#fff",
                     fontSize: 11,
                     fontWeight: "700",
                   }}
@@ -629,7 +766,7 @@ export default function HomeScreen() {
                   backgroundColor: heroBg,
                   shadowColor: heroShadow,
                   borderColor: heroBorder,
-                  borderWidth: isDark ? 1 : 0, // subtle border in dark to separate from bg
+                  borderWidth: isDark ? 1 : 0,
                 },
               ]}
               onPress={() => router.push(`/delivery/${activeDelivery.id}`)}
@@ -824,13 +961,54 @@ export default function HomeScreen() {
                 },
               ]}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <View style={{ width: 120, height: 18, borderRadius: 6, backgroundColor: surfaceAlt }} />
-                <View style={{ width: 64, height: 22, borderRadius: 11, backgroundColor: brandSoftBg }} />
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <View
+                  style={{
+                    width: 120,
+                    height: 18,
+                    borderRadius: 6,
+                    backgroundColor: surfaceAlt,
+                  }}
+                />
+                <View
+                  style={{
+                    width: 64,
+                    height: 22,
+                    borderRadius: 11,
+                    backgroundColor: brandSoftBg,
+                  }}
+                />
               </View>
-              <View style={{ width: "85%", height: 14, borderRadius: 6, backgroundColor: surfaceAlt }} />
-              <View style={{ width: "60%", height: 14, borderRadius: 6, backgroundColor: surfaceAlt }} />
-              <View style={{ height: 42, borderRadius: 12, backgroundColor: brandSoftBg, marginTop: 4 }} />
+              <View
+                style={{
+                  width: "85%",
+                  height: 14,
+                  borderRadius: 6,
+                  backgroundColor: surfaceAlt,
+                }}
+              />
+              <View
+                style={{
+                  width: "60%",
+                  height: 14,
+                  borderRadius: 6,
+                  backgroundColor: surfaceAlt,
+                }}
+              />
+              <View
+                style={{
+                  height: 42,
+                  borderRadius: 12,
+                  backgroundColor: brandSoftBg,
+                  marginTop: 4,
+                }}
+              />
             </View>
           ) : (
             <View
@@ -845,7 +1023,10 @@ export default function HomeScreen() {
             >
               <View style={styles.emptyIconWrap}>
                 <View
-                  style={[styles.emptyIconBg, { backgroundColor: brandSoftBg }]}
+                  style={[
+                    styles.emptyIconBg,
+                    { backgroundColor: brandSoftBg },
+                  ]}
                 >
                   <MaterialCommunityIcons
                     name="package-variant-closed"
@@ -935,125 +1116,20 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.summaryList}>
-            {deliveries.length > 0 ? (
-              deliveries
-                .sort(
-                  (a, b) =>
-                    new Date(b.assigned_at).getTime() -
-                    new Date(a.assigned_at).getTime(),
-                )
-                .slice(0, 5)
-                .map((delivery) => (
-                  <TouchableOpacity
-                    key={delivery.id}
-                    style={[
-                      styles.summaryItem,
-                      {
-                        backgroundColor: colors.card,
-                        borderColor: summaryBorder,
-                      },
-                    ]}
-                    onPress={() => router.push(`/delivery/${delivery.id}`)}
-                  >
-                    <View style={styles.summaryItemWrapper}>
-                      <View style={styles.summaryLeft}>
-                        {delivery.customer_image ? (
-                          <Image
-                            source={{ uri: delivery.customer_image }}
-                            style={styles.customerAvatar}
-                          />
-                        ) : (
-                          <View
-                            style={[
-                              styles.avatarPlaceholder,
-                              {
-                                backgroundColor: isDark ? "#1A1A1A" : "#F1F5F9",
-                                borderColor: isDark ? "#333333" : "#E5E7EB",
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.avatarPlaceholderText,
-                                { color: brand },
-                              ]}
-                            >
-                              {delivery.customer_name?.charAt(0) || "C"}
-                            </Text>
-                          </View>
-                        )}
-                        <View
-                          style={[
-                            styles.summaryAccentBar,
-                            {
-                              backgroundColor: isDark ? "#6750A4" : "#6750A4",
-                              opacity: isDark ? 0.7 : 0.5,
-                            },
-                          ]}
-                        />
-                        <View style={styles.customerInfo}>
-                          <Text
-                            style={[
-                              styles.summaryCustomerName,
-                              { color: isDark ? "#6750A4" : "#6750A4" },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {delivery.customer_name || t("customer")}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.summaryCustomerEmail,
-                              { color: colors.textMuted },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {delivery.customer_email || t("noEmailProvided")}
-                          </Text>
-                        </View>
-                      </View>
-                      {(() => {
-                        const displayStatus = getDisplayStatus(delivery);
-                        const config =
-                          STATUS_CONFIG[displayStatus] || STATUS_CONFIG.pending;
-                        return (
-                          <View
-                            style={[
-                              styles.statusBadge,
-                              { backgroundColor: config.bg },
-                            ]}
-                          >
-                            <MaterialCommunityIcons
-                              name={config.icon}
-                              size={14}
-                              color={config.text}
-                            />
-                            <Text
-                              style={[
-                                styles.statusText,
-                                { color: config.text },
-                              ]}
-                            >
-                              {displayStatus === "pending"
-                                ? t("assigned")
-                                : displayStatus === "out_for_delivery"
-                                  ? t("inTransit")
-                                  : displayStatus === "delivered"
-                                    ? t("completed")
-                                    : displayStatus === "failed"
-                                      ? t("failed")
-                                      : displayStatus === "declined"
-                                        ? t("declined")
-                                        : t(
-                                            `status.${displayStatus}`,
-                                          ).toUpperCase()}
-                            </Text>
-                          </View>
-                        );
-                      })()}
-                    </View>
-                  </TouchableOpacity>
-                ))
+            {recentDeliveries.length > 0 ? (
+              recentDeliveries.map((delivery) => (
+                <DeliverySummaryRow
+                  key={delivery.id}
+                  delivery={delivery}
+                  displayStatus={getDisplayStatus(delivery)}
+                  colors={colors}
+                  isDark={isDark}
+                  brand={brand}
+                  summaryBorder={summaryBorder}
+                  t={t}
+                  onPress={() => router.push(`/delivery/${delivery.id}`)}
+                />
+              ))
             ) : (
               <View
                 style={[
@@ -1310,7 +1386,6 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 8,
   },
-  // Card Header
   heroCardHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -1357,7 +1432,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 0.5,
   },
-  // Customer Section
   heroCustomerSection: {
     flexDirection: "row",
     alignItems: "center",
@@ -1409,7 +1483,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "500",
   },
-  // Progress Tracker
   heroProgressContainer: {
     flexDirection: "row",
     justifyContent: "space-around",
@@ -1505,7 +1578,6 @@ const styles = StyleSheet.create({
   },
   progressBarFill: { height: "100%", backgroundColor: "#fff", borderRadius: 3 },
 
-  // Empty Hero State - Compact
   emptyHeroCard: {
     backgroundColor: "#fff",
     borderRadius: 20,
@@ -1553,9 +1625,9 @@ const styles = StyleSheet.create({
     color: "#6750A4",
     marginBottom: 2,
   },
-emptySub: {
-  fontSize: 13,
-  color: "#6750A4",
+  emptySub: {
+    fontSize: 13,
+    color: "#6750A4",
     textAlign: "center",
     marginBottom: 12,
   },
@@ -1576,7 +1648,6 @@ emptySub: {
     color: "#6750A4",
   },
 
-  // Quick Action Grid
   actionGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -1685,7 +1756,6 @@ emptySub: {
     fontWeight: "600",
   },
 
-  // Footer
   footerNote: {
     flexDirection: "row",
     justifyContent: "center",
@@ -1704,20 +1774,17 @@ emptySub: {
     flex: 1,
     alignItems: "center",
   },
-  // This container creates a safe "structural bay" for the node and line
   nodeZone: {
-    height: 44, // Matches the pulseRing height
+    height: 44,
     width: "100%",
     alignItems: "center",
-    justifyContent: "center", // This is the secret to perfect vertical centering
+    justifyContent: "center",
     position: "relative",
     marginBottom: 4,
   },
   progressLine: {
     position: "absolute",
     height: 4,
-    // Using top: '50%' and a negative margin of half the height (2)
-    // ensures it stays in the mathematical center of the nodeZone
     top: "50%",
     marginTop: -2,
     width: "100%",
@@ -1731,7 +1798,7 @@ emptySub: {
     alignItems: "center",
     borderWidth: 2,
     backgroundColor: "rgba(255,255,255,0.1)",
-    zIndex: 2, // Ensure node is above the line
+    zIndex: 2,
   },
   indicatorCompleted: {
     backgroundColor: "#16A34A",

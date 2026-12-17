@@ -1,11 +1,22 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { StyleSheet, View, Text, Dimensions, Animated, Easing } from 'react-native';
-import { PanGestureHandler, State, PanGestureHandlerStateChangeEvent } from 'react-native-gesture-handler';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
-import { useAppTheme } from '@/context/ThemeContext';
+import React, { useState, useEffect, useRef } from "react";
+import {
+  StyleSheet,
+  View,
+  Text,
+  Dimensions,
+  Animated,
+  Easing,
+} from "react-native";
+import {
+  PanGestureHandler,
+  State,
+  PanGestureHandlerStateChangeEvent,
+} from "react-native-gesture-handler";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import { useAppTheme } from "@/context/ThemeContext";
 
-const { width } = Dimensions.get('window');
+const { width } = Dimensions.get("window");
 const SLIDER_WIDTH = width - 40;
 const KNOB_SIZE = 50;
 const SUCCESS_THRESHOLD = SLIDER_WIDTH - KNOB_SIZE - 10;
@@ -18,7 +29,13 @@ interface SlideToConfirmProps {
   isLoading?: boolean;
 }
 
-export default function SlideToConfirm({ onConfirm, label, color, icon, isLoading }: SlideToConfirmProps) {
+export default function SlideToConfirm({
+  onConfirm,
+  label,
+  color,
+  icon,
+  isLoading,
+}: SlideToConfirmProps) {
   const { colors, isDark } = useAppTheme();
   const [isCompleted, setIsCompleted] = useState(false);
   const translateX = useRef(new Animated.Value(0)).current;
@@ -61,7 +78,7 @@ export default function SlideToConfirm({ onConfirm, label, color, icon, isLoadin
               useNativeDriver: true,
             }),
           ]),
-        ])
+        ]),
       );
 
       loop.start();
@@ -71,7 +88,7 @@ export default function SlideToConfirm({ onConfirm, label, color, icon, isLoadin
 
   const onGestureEvent = Animated.event(
     [{ nativeEvent: { translationX: translateX } }],
-    { useNativeDriver: true }
+    { useNativeDriver: true },
   );
 
   const onHandlerStateChange = (event: PanGestureHandlerStateChangeEvent) => {
@@ -105,7 +122,7 @@ export default function SlideToConfirm({ onConfirm, label, color, icon, isLoadin
   const labelOpacity = translateX.interpolate({
     inputRange: [0, SUCCESS_THRESHOLD / 2],
     outputRange: [1, 0],
-    extrapolate: 'clamp',
+    extrapolate: "clamp",
   });
 
   // Arrow animation: slides right and fades out
@@ -131,8 +148,8 @@ export default function SlideToConfirm({ onConfirm, label, color, icon, isLoadin
       style={[
         styles.container,
         {
-          backgroundColor: isDark ? '#6750A4' : color + '20',
-          borderColor: isDark ? colors.border : 'transparent',
+          backgroundColor: isDark ? "#24202F" : color + "20",
+          borderColor: isDark ? "#6750A4" : color + "40",
           borderWidth: isDark ? 1 : 0,
         },
       ]}
@@ -140,18 +157,24 @@ export default function SlideToConfirm({ onConfirm, label, color, icon, isLoadin
       {/* Label + animated hint arrows */}
       <Animated.View style={[styles.textContainer, { opacity: labelOpacity }]}>
         <View style={styles.labelRow}>
-
           {!isCompleted && !isLoading && (
             <>
-              <Animated.View style={{
-                transform: [{ translateX: arrowTranslateX }],
-                opacity: arrowOpacity,
-                marginLeft: 8,
-              }}>
-                <MaterialCommunityIcons name="chevron-double-right" size={20} color={isDark ? colors.primary : color} />
+              <Animated.View
+                style={{
+                  transform: [{ translateX: arrowTranslateX }],
+                  opacity: arrowOpacity,
+                  marginLeft: 8,
+                }}
+              >
+                <MaterialCommunityIcons
+                  name="chevron-double-right"
+                  size={20}
+                  color={isDark ? colors.primary : color}
+                />
               </Animated.View>
             </>
-          )}<Text style={[styles.label, { color: "#ffff" }]}>{label}</Text>
+          )}
+          <Text style={[styles.label, { color: "#ffff" }]}>{label}</Text>
         </View>
       </Animated.View>
 
@@ -166,18 +189,24 @@ export default function SlideToConfirm({ onConfirm, label, color, icon, isLoadin
             styles.knob,
             {
               backgroundColor: color,
-              transform: [{
-                translateX: translateX.interpolate({
-                  inputRange: [0, SUCCESS_THRESHOLD],
-                  outputRange: [0, SUCCESS_THRESHOLD],
-                  extrapolate: 'clamp',
-                })
-              }],
+              transform: [
+                {
+                  translateX: translateX.interpolate({
+                    inputRange: [0, SUCCESS_THRESHOLD],
+                    outputRange: [0, SUCCESS_THRESHOLD],
+                    extrapolate: "clamp",
+                  }),
+                },
+              ],
             },
           ]}
         >
           <MaterialCommunityIcons
-            name={(isCompleted || isLoading) ? "check" : (icon as any || "chevron-right")}
+            name={
+              isCompleted || isLoading
+                ? "check"
+                : (icon as any) || "chevron-right"
+            }
             size={28}
             color="#fff"
           />
@@ -187,7 +216,12 @@ export default function SlideToConfirm({ onConfirm, label, color, icon, isLoadin
       {/* Static right-side hint */}
       {!isCompleted && !isLoading && (
         <View style={styles.hintContainer}>
-          <MaterialCommunityIcons name="chevron-right" size={18} color={color} style={styles.hintIcon} />
+          <MaterialCommunityIcons
+            name="chevron-right"
+            size={18}
+            color={color}
+            style={styles.hintIcon}
+          />
         </View>
       )}
     </View>
@@ -199,48 +233,48 @@ const styles = StyleSheet.create({
     height: 56,
     width: SLIDER_WIDTH,
     borderRadius: 28,
-    justifyContent: 'center',
+    justifyContent: "center",
     padding: 3,
-    overflow: 'hidden',
-    position: 'relative',
+    overflow: "hidden",
+    position: "relative",
   },
   knob: {
     width: 50,
     height: 50,
     borderRadius: 25,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     elevation: 3,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 2,
     zIndex: 2,
   },
   textContainer: {
-    position: 'absolute',
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
+    position: "absolute",
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
     zIndex: 1,
   },
   labelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
   },
   label: {
     fontSize: 16,
-    fontWeight: '800',
-    textTransform: 'uppercase',
+    fontWeight: "800",
+    textTransform: "uppercase",
     letterSpacing: 1,
   },
   hintContainer: {
-    position: 'absolute',
+    position: "absolute",
     right: 16,
     zIndex: 1,
   },
   hintIcon: {
     opacity: 0.3,
-  }
+  },
 });

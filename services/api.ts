@@ -103,9 +103,25 @@ export const getMe = async () => {
 
 // ── Deliveries ──
 
-export const getDeliveries = async (status?: DeliveryStatus) => {
-  const params = status ? { status } : {};
-  return api.get<DeliveryAssignment[]>('/deliveries/', { params });
+/**
+ * Fetch deliveries.
+ * Now supports pagination + AbortSignal so the client can:
+ *  - avoid downloading the entire delivery history
+ *  - cancel in-flight requests on unmount / rapid refresh
+ */
+export const getDeliveries = async (
+  status?: DeliveryStatus,
+  opts?: { page?: number; page_size?: number; signal?: AbortSignal },
+) => {
+  const params: Record<string, any> = {};
+  if (status) params.status = status;
+  if (opts?.page) params.page = opts.page;
+  if (opts?.page_size) params.page_size = opts.page_size;
+
+  return api.get<DeliveryAssignment[]>('/deliveries/', {
+    params,
+    signal: opts?.signal,
+  });
 };
 
 export const getDriverStats = async () => {
@@ -145,8 +161,17 @@ export const getCashOnHandOrders = async (status?: string) => {
   return api.get<DeliveryAssignment[]>('/deliveries/cash-on-hand/', { params });
 };
 
-export const getDeliveryDetail = async (id: number) => {
-  return api.get<DeliveryAssignment>(`/deliveries/${id}/`);
+/**
+ * Fetch a single delivery detail.
+ * Now accepts an optional AbortSignal so screens can cancel on unmount.
+ */
+export const getDeliveryDetail = async (
+  id: number,
+  opts?: { signal?: AbortSignal },
+) => {
+  return api.get<DeliveryAssignment>(`/deliveries/${id}/`, {
+    signal: opts?.signal,
+  });
 };
 
 export const updateDeliveryStatus = async (id: number, status: DeliveryStatus, decline_reason?: string, action?: string) => {
