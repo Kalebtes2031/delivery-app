@@ -5,6 +5,7 @@ import type { DeliveryStatus } from '@/types';
 export const STATUS_ORDER: DeliveryStatus[] = [
   'pending',
   'accepted',
+  'assigned',
   'picked_up',
   'out_for_delivery',
   'delivered',

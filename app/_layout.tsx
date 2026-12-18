@@ -11,6 +11,7 @@ import { initI18n } from '@/i18n';
 import PushRegistrar from '@/components/PushRegistrar';
 import Toast from 'react-native-toast-message';
 import { toastConfig } from '@/components/toast/toastConfig';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 function RootLayoutNav() {
   const { isAuthenticated, isLoading } = useAuth();
@@ -83,11 +84,13 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AppThemeProvider>
-        <DeliveryProvider>
-          <AuthProvider>
-            <RootLayoutNav />
-          </AuthProvider>
-        </DeliveryProvider>
+        <ErrorBoundary>
+          <DeliveryProvider>
+            <AuthProvider>
+              <RootLayoutNav />
+            </AuthProvider>
+          </DeliveryProvider>
+        </ErrorBoundary>
       </AppThemeProvider>
     </GestureHandlerRootView>
   );

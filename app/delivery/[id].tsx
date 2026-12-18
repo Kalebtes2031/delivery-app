@@ -111,8 +111,24 @@ export default function DeliveryDetailScreen() {
   );
 
   const fetchDelivery = async () => {
+    const numericId = Number(id);
+    if (!id || Number.isNaN(numericId)) {
+      setLoading(false);
+      Toast.show({
+        type: "error",
+        text1: t("errorTitle"),
+        text2: t("couldNotLoadDelivery"),
+      });
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace("/(tabs)/orders");
+      }
+      return;
+    }
+
     try {
-      const data = await getDeliveryById(Number(id));
+      const data = await getDeliveryById(numericId);
       setDelivery(data);
     } catch (error) {
       Toast.show({
@@ -120,7 +136,11 @@ export default function DeliveryDetailScreen() {
         text1: t("errorTitle"),
         text2: t("couldNotLoadDelivery"),
       });
-      router.back();
+      if (router.canGoBack()) {
+        router.back();
+      } else {
+        router.replace("/(tabs)/orders");
+      }
     } finally {
       setLoading(false);
     }

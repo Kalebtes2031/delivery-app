@@ -128,6 +128,7 @@ export interface DeliveryDispatchAttempt {
 export type DeliveryStatus =
   | 'pending'
   | 'accepted'
+  | 'assigned'
   | 'declined'
   | 'picked_up'
   | 'out_for_delivery'
