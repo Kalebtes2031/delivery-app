@@ -660,6 +660,9 @@ export default function HomeScreen() {
               }}
             >
               <Text
+                numberOfLines={2}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
                 style={[
                   styles.seeAllText,
                   { color: isDark ? "#6750A4" : "#6750A4" },
@@ -1100,6 +1103,9 @@ export default function HomeScreen() {
               onPress={() => router.push("/orders")}
             >
               <Text
+                numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
                 style={[
                   styles.seeAllText,
                   { color: isDark ? "#6750A4" : "#6750A4" },

@@ -1,344 +1,158 @@
-import { STATUS_CONFIG, STATUS_TABS } from "@/constants/deliveryConstants";
-import { useAuth } from "@/context/AuthContext";
+import BackButton from "@/components/BackButton";
+import SlideToConfirm from "@/components/SlideToConfirm";
+import {
+  NEXT_ACTION,
+  STATUS_CONFIG,
+  STATUS_ORDER,
+} from "@/constants/deliveryConstants";
 import { useDelivery } from "@/context/DeliveryContext";
 import { useAppTheme } from "@/context/ThemeContext";
-import type { DeliveryAssignment, DeliveryStatus } from "@/types";
+import { updateDeliveryStatus } from "@/services/api";
 import {
+  FontAwesome6,
   Ionicons,
-  MaterialCommunityIcons
+  MaterialCommunityIcons,
+  MaterialIcons,
 } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator,
-  Animated,
-  FlatList,
+  Dimensions,
+  Image,
+  Linking,
   Modal,
-  RefreshControl,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import Toast from "react-native-toast-message";
 
-import { updateDeliveryStatus } from "@/services/api";
+const { width } = Dimensions.get("window");
 
-// Helper to get display label for status
-const getStatusLabel = (status: string): string => {
-  const statusMap: Record<string, string> = {
-    out_for_delivery: "In Transit",
-    pending: "Assigned",
-    failed: "Failed",
-    delivered: "Completed",
-  };
-  return statusMap[status] || status;
-};
-
-export default function OrdersScreen() {
+export default function DeliveryDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { user } = useAuth();
   const { colors, isDark } = useAppTheme();
-  const {
-    deliveries: allDeliveries,
-    isLoading,
-    isRefreshing,
-    refreshDeliveries,
-  } = useDelivery();
-  const { filter } = useLocalSearchParams();
-  const [activeTab, setActiveTab] = useState<DeliveryStatus | "all">(
-    (filter as any) || "all",
-  );
+  const { getDeliveryById, advanceStatus } = useDelivery();
+  const [delivery, setDelivery] = useState<any | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(false);
+
+  const [declineModalVisible, setDeclineModalVisible] = useState(false);
+  const [isDeclining, setIsDeclining] = useState(false);
 
   const { t, i18n } = useTranslation("driverOrders");
   const isAmharic = i18n.language?.startsWith("am");
+  const insets = useSafeAreaInsets();
 
-  // ─── Dark-mode aware design tokens ───────────────────────────────
-  const brand = isDark ? "#A78BFA" : "#6750A4";
-  const brandBg = isDark ? "#2A1F3D" : "#F3E8FF";
-  const brandBorder = isDark ? "#3D2E5C" : "#E8DFF5";
-  const surfaceMuted = isDark ? "#221A33" : "#F1F5F9";
-  const routeLineColor = isDark ? "#3D2E5C" : "#E2E8F0";
-  const addressLabelColor = isDark ? "#6750A4" : "#8B7BB5";
-  const addressTextColor = isDark ? "#94A3B8" : "#64748B";
-  const timeTextColor = isDark ? "#64748B" : "#94A3B8";
+  const brand = isDark ? "#6750A4" : "#6750A4";
+  const surfaceMuted = isDark ? "#1A1A1A" : "#F1F5F9";
+  const itemBorder = isDark ? "#222222" : "#F1F5F9";
+  const lightBorder = isDark ? "#2A2A2A" : "#E2E8F0";
 
-  // Status badge border (invisible in dark with the old rgba(0,0,0,0.04))
-  const statusBadgeBorder = isDark
-    ? "rgba(255,255,255,0.08)"
-    : "rgba(0,0,0,0.04)";
-
-  // Decline button (red-tinted, dark-aware)
-  const declineBtnBg = isDark ? "#3D1A1A" : "#FEF2F2";
-  const declineBtnBorder = isDark ? "#5C2626" : "#FECACA";
-  const declineBtnText = isDark ? "#FCA5A5" : "#DC2626";
-
-  // Deliver-to clickable (dashed red-tinted)
-  const deliverToBorder = isDark ? "#4D2020" : "#f9d4d4";
-  const deliverToBg = isDark
-    ? "rgba(239, 68, 68, 0.08)"
-    : "rgba(239, 68, 68, 0.04)";
-  const locationPillBg = isDark ? "#2A1F3D" : "#FFFFFF";
-  const locationPillBorder = isDark ? "#5C2626" : "#FEE2E2";
-  const locationPillText = isDark ? "#FCA5A5" : "#EF4444";
-
-  // Modal
-  const modalIconBg = isDark ? "#3D1A1A" : "#FEF2F2";
-
-  // ── State for Decline Modal ──
-  const [declineModalVisible, setDeclineModalVisible] = useState(false);
-  const [orderToDecline, setOrderToDecline] =
-    useState<DeliveryAssignment | null>(null);
-  const [isDeclining, setIsDeclining] = useState(false);
-
-  // ── Get count for each status tab ──
-  const getStatusCount = useCallback(
-    (status: string | "all") => {
-      if (status === "all") {
-        return allDeliveries.length;
-      }
-      if (status === "failed") {
-        return allDeliveries.filter((d) => isFailedDelivery(d)).length;
-      }
-      if (status === "delivered") {
-        return allDeliveries.filter(
-          (d) => d.status === "delivered" && !isFailedDelivery(d),
-        ).length;
-      }
-      if (status === "declined") {
-        return allDeliveries.filter((d) => d.status === "declined").length;
-      }
-      return allDeliveries.filter((d) => d.status === status).length;
+  const vendorStatusColors: Record<string, { bg: string; text: string }> = {
+    pending: {
+      bg: isDark ? "#3D2A1A" : "#FFF7ED",
+      text: isDark ? "#FDBA74" : "#EA580C",
     },
-    [allDeliveries],
-  );
-
-  // State to store location names
-  const [locationNames, setLocationNames] = useState<Record<number, string>>(
-    {},
-  );
-  // State for loading locations
-  const [loadingLocations, setLoadingLocations] = useState<
-    Record<number, boolean>
-  >({});
-
-  // Helper to get location name from coordinates using OpenStreetMap
-  const getLocationName = useCallback(
-    async (lat: string, lon: string, deliveryId: number) => {
-      if (locationNames[deliveryId]) return; // Already fetched
-
-      try {
-        const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=16&addressdetails=1`;
-
-        const response = await fetch(url, {
-          headers: {
-            "User-Agent": "DeliveryApp/1.0 (https://your-app.com)",
-          },
-        });
-
-        if (response.status === 429) {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-          return getLocationName(lat, lon, deliveryId);
-        }
-
-        const data = await response.json();
-
-        if (data && data.display_name) {
-          let locationName = data.display_name;
-
-          if (data.address) {
-            const city =
-              data.address.city ||
-              data.address.town ||
-              data.address.village ||
-              data.address.suburb ||
-              data.address.neighbourhood;
-            if (city) {
-              locationName = city;
-            }
-          }
-
-          if (locationName.length > 35) {
-            const parts = data.display_name.split(",");
-            locationName = parts.slice(0, 2).join(",").trim();
-          }
-
-          setLocationNames((prev) => ({ ...prev, [deliveryId]: locationName }));
-        } else {
-          if (data && data.address) {
-            const addr = data.address;
-            const parts = [];
-            if (addr.road) parts.push(addr.road);
-            if (addr.suburb) parts.push(addr.suburb);
-            if (addr.city) parts.push(addr.city);
-            if (parts.length > 0) {
-              setLocationNames((prev) => ({
-                ...prev,
-                [deliveryId]: parts.join(", "),
-              }));
-              return;
-            }
-          }
-
-          const latNum = parseFloat(lat).toFixed(4);
-          const lonNum = parseFloat(lon).toFixed(4);
-          setLocationNames((prev) => ({
-            ...prev,
-            [deliveryId]: `📍 ${latNum}, ${lonNum}`,
-          }));
-        }
-      } catch (error) {
-        console.log("Error fetching location name:", error);
-        const latNum = parseFloat(lat).toFixed(4);
-        const lonNum = parseFloat(lon).toFixed(4);
-        setLocationNames((prev) => ({
-          ...prev,
-          [deliveryId]: `📍 ${latNum}, ${lonNum}`,
-        }));
-      }
+    contacted: {
+      bg: isDark ? "#1E3A5F" : "#EFF6FF",
+      text: isDark ? "#93C5FD" : "#2563EB",
     },
-    [locationNames],
-  );
+    confirmed: {
+      bg: isDark ? "#1E3A5F" : "#EFF6FF",
+      text: isDark ? "#93C5FD" : "#2563EB",
+    },
+    processing: {
+      bg: isDark ? "#2A1F3D" : "#FAF5FF",
+      text: isDark ? "#6750A4" : "#6750A4",
+    },
+    shipped: {
+      bg: isDark ? "#1A3D2A" : "#F0FDF4",
+      text: isDark ? "#86EFAC" : "#16A34A",
+    },
+    fulfilled: { bg: "#16A34A", text: "#FFFFFF" },
+    cancelled: {
+      bg: isDark ? "#3D1A1A" : "#FEF2F2",
+      text: isDark ? "#FCA5A5" : "#DC2626",
+    },
+    failed: {
+      bg: isDark ? "#3D1A1A" : "#FEF2F2",
+      text: isDark ? "#FCA5A5" : "#DC2626",
+    },
+  };
 
-  useEffect(() => {
-    if (allDeliveries.length > 0) {
-      allDeliveries.forEach((delivery, index) => {
-        if (delivery.customer_lat && delivery.customer_lon) {
-          setTimeout(() => {
-            getLocationName(
-              delivery.customer_lat,
-              delivery.customer_lon,
-              delivery.id,
-            );
-          }, index * 300);
-        }
+  const getLocalName = (
+    defaultName: string | undefined,
+    amField?: string | null,
+    nestedObj?: { name_am?: string; name?: string } | null,
+  ): string => {
+    if (!isAmharic) return defaultName || "";
+    if (amField) return amField;
+    if (nestedObj?.name_am) return nestedObj.name_am;
+    return defaultName || "";
+  };
+
+  const fetchDelivery = useCallback(async () => {
+    if (!id) return;
+    try {
+      const data = await getDeliveryById(Number(id));
+      setDelivery(data);
+    } catch (error) {
+      Toast.show({
+        type: "error",
+        text1: t("errorTitle"),
+        text2: t("couldNotLoadDelivery"),
       });
+      router.back();
+    } finally {
+      setLoading(false);
     }
-  }, [allDeliveries, getLocationName]);
-
-  const openNavigation = (deliveryId: number, orderId: number) => {
-    router.push({
-      pathname: "/delivery/tracking",
-      params: {
-        id: deliveryId.toString(),
-        order_id: orderId.toString(),
-        viewOnly: "true",
-      },
-    });
-  };
-
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(20)).current;
-
-  const resetAnimation = useCallback(() => {
-    fadeAnim.setValue(0);
-    slideAnim.setValue(20);
-
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 300,
-        useNativeDriver: true,
-      }),
-      Animated.timing(slideAnim, {
-        toValue: 0,
-        duration: 350,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [fadeAnim, slideAnim]);
+  }, [id, getDeliveryById, router, t]);
 
   useFocusEffect(
     useCallback(() => {
-      resetAnimation();
-    }, [resetAnimation]),
+      fetchDelivery();
+    }, [fetchDelivery]),
   );
 
-  useEffect(() => {
-    resetAnimation();
-  }, [filter, resetAnimation]);
+  const handleStatusUpdate = async () => {
+    if (!delivery) return;
+    const action = NEXT_ACTION[delivery.status];
+    if (!action) return;
 
-  const getEffectiveStatus = (delivery: DeliveryAssignment): DeliveryStatus => {
-    const deliveryStatus = delivery.status?.toLowerCase?.() || "pending";
-    const orderStatus =
-      (delivery as any)?.vendor_order_detail?.status?.toLowerCase?.() || "";
-
-    const isOrderFailed = ["cancelled", "rejected", "failed"].includes(
-      orderStatus,
-    );
-    const hasFailureReason =
-      !!(delivery as any)?.failure_reason ||
-      !!(delivery as any)?.cancellation_reason ||
-      !!(delivery as any)?.vendor_order_detail?.failure_reason ||
-      !!(delivery as any)?.vendor_order_detail?.cancellation_reason;
-
-    if (isOrderFailed || hasFailureReason) {
-      return "failed";
+    setUpdating(true);
+    try {
+      const updated = await advanceStatus(delivery.id, action.next);
+      setDelivery(updated);
+      if (action.next === "delivered") router.back();
+    } catch (error: any) {
+      Toast.show({
+        type: "error",
+        text1: t("errorTitle"),
+        text2: error.response?.data?.error || t("updateFailed"),
+      });
+    } finally {
+      setUpdating(false);
     }
-
-    return deliveryStatus as DeliveryStatus;
-  };
-
-  const isFailedDelivery = (delivery: DeliveryAssignment): boolean => {
-    return getEffectiveStatus(delivery) === "failed";
-  };
-
-  const deliveries =
-    activeTab === "all"
-      ? [...allDeliveries].sort((a, b) => b.vendor_order - a.vendor_order)
-      : allDeliveries
-          .filter((d) => {
-            if (activeTab === "failed") {
-              return isFailedDelivery(d);
-            }
-            if (activeTab === "delivered") {
-              return d.status === "delivered" && !isFailedDelivery(d);
-            }
-            if (activeTab === "declined") {
-              return d.status === "declined";
-            }
-            return d.status === activeTab;
-          })
-          .sort((a, b) => b.vendor_order - a.vendor_order);
-
-  const loading = isLoading;
-  const refreshing = isRefreshing;
-
-  useEffect(() => {
-    refreshDeliveries();
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (filter) {
-        setActiveTab(filter as any);
-        router.setParams({ filter: undefined });
-      }
-      refreshDeliveries();
-    }, [filter]),
-  );
-
-  const onRefresh = () => {
-    refreshDeliveries();
-  };
-
-  // ── Decline Handlers ──
-  const handleDeclinePress = (item: DeliveryAssignment) => {
-    setOrderToDecline(item);
-    setDeclineModalVisible(true);
   };
 
   const confirmDecline = async () => {
-    if (!orderToDecline) return;
+    if (!delivery) return;
     try {
       setIsDeclining(true);
 
       await updateDeliveryStatus(
-        orderToDecline.id,
+        delivery.id,
         "declined",
         "Declined by driver",
         "declined",
@@ -351,8 +165,7 @@ export default function OrdersScreen() {
       });
 
       setDeclineModalVisible(false);
-      setOrderToDecline(null);
-      refreshDeliveries();
+      router.back();
     } catch (error: any) {
       console.error("Failed to decline order:", error);
       Toast.show({
@@ -365,445 +178,729 @@ export default function OrdersScreen() {
     }
   };
 
-  const renderDeliveryCard = ({ item }: { item: DeliveryAssignment }) => {
-    const normalizedStatus = getEffectiveStatus(item);
-    const config = STATUS_CONFIG[normalizedStatus] || STATUS_CONFIG.pending;
-
-    const timeAssigned = new Date(item.assigned_at).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    const dateAssigned = new Date(item.assigned_at).toLocaleDateString();
-
-    const company = (item as any)?.vendor_order_detail?.company;
-
-    const companyName = isAmharic
-      ? company?.name_am || company?.name || t("vendor")
-      : company?.name || company?.name_am || t("vendor");
-    const customerName = isAmharic
-      ? (item as any)?.customer_name_am || item.customer_name || t("customer")
-      : item.customer_name || (item as any)?.customer_name_am || t("customer");
-
-    const getDeliveryAddress = () => {
-      const detail = (item as any)?.vendor_order_detail;
-
-      if (
-        locationNames[item.id] &&
-        locationNames[item.id] !== t("locationAvailable")
-      ) {
-        return locationNames[item.id];
-      }
-
-      if (item.customer_lat && item.customer_lon) {
-        if (loadingLocations[item.id]) {
-          return t("loadingLocation");
-        }
-        const lat = parseFloat(item.customer_lat).toFixed(4);
-        const lon = parseFloat(item.customer_lon).toFixed(4);
-        return `📍 ${lat}, ${lon}`;
-      }
-
-      if (
-        detail?.shipping_address_text &&
-        detail.shipping_address_text !== "Addis Ababa"
-      ) {
-        return detail.shipping_address_text;
-      }
-
-      if (item.company_address) {
-        return item.company_address;
-      }
-
-      if (detail?.shipping_address_text) {
-        return detail.shipping_address_text;
-      }
-
-      return t("customerLocation");
-    };
-
-    const canDecline =
-      normalizedStatus === "pending" || normalizedStatus === "assigned";
-
+  if (loading)
     return (
-      <TouchableOpacity
-        onPress={() => router.push(`/delivery/${item.id}`)}
-        activeOpacity={0.9}
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
+      <View
+        style={[styles.loaderContainer, { backgroundColor: colors.background }]}
       >
-        <View style={styles.cardContent}>
-          {/* Card Header */}
-          <View style={styles.cardHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.orderIdText, { color: colors.primary }]}>
-                {t("orderNumber", {
-                  id: `${item?.vendor_order_detail?.master_order_id}-${item?.vendor_order}`,
-                })}
-              </Text>
-              <Text style={[styles.timeText, { color: timeTextColor }]}>
-                {t("assignedAt", { time: timeAssigned })}
-              </Text>
-            </View>
-
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
-            >
-              {/* Small Decline Button */}
-              {canDecline && (
-                <TouchableOpacity
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    handleDeclinePress(item);
-                  }}
-                  style={[
-                    styles.smallDeclineBtn,
-                    {
-                      backgroundColor: declineBtnBg,
-                      borderColor: declineBtnBorder,
-                    },
-                  ]}
-                  activeOpacity={0.7}
-                >
-                  <Text
-                    style={[styles.smallDeclineText, { color: declineBtnText }]}
-                  >
-                    {t("decline")}
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-              <View
-                style={[
-                  styles.statusBadge,
-                  {
-                    backgroundColor: config.bg,
-                    borderColor: statusBadgeBorder,
-                  },
-                ]}
-              >
-                <MaterialCommunityIcons
-                  name={config.icon}
-                  size={14}
-                  color={config.text}
-                />
-                <Text style={[styles.statusText, { color: config.text }]}>
-                  {item.status === "out_for_delivery"
-                    ? t("status.inTransit")
-                    : item.status === "pending"
-                      ? t("status.assigned")
-                      : t(`status.${item.status}`)}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Route Visualization */}
-          <View style={styles.routeContainer}>
-            <View style={styles.routeIcons}>
-              <View style={[styles.dot, { backgroundColor: brand }]} />
-              <View
-                style={[styles.line, { backgroundColor: routeLineColor }]}
-              />
-              {(() => {
-                const hasCoords = !!(item.customer_lat && item.customer_lon);
-                const isDelivered = normalizedStatus === "delivered";
-                const iconColor = isDelivered ? brand : "#EF4444";
-
-                return (
-                  <View style={styles.locationIconWrapper}>
-                    <Ionicons
-                      name="location"
-                      size={hasCoords ? 28 : 22}
-                      color={iconColor}
-                    />
-                  </View>
-                );
-              })()}
-            </View>
-
-            <View style={styles.addressContainer}>
-              <View style={styles.addressBlock}>
-                <Text
-                  style={[styles.addressLabel, { color: addressLabelColor }]}
-                >
-                  {t("pickupFrom")}
-                </Text>
-                <Text
-                  style={{
-                    flexShrink: 1,
-                    color: colors.text,
-                    fontWeight: "600",
-                  }}
-                >
-                  {companyName}
-                </Text>
-                <Text
-                  style={[styles.addressText, { color: addressTextColor }]}
-                  numberOfLines={1}
-                >
-                  {item.company_address}
-                </Text>
-              </View>
-
-              {item.customer_lat &&
-              item.customer_lon &&
-              item.status === "pending" ? (
-                <TouchableOpacity
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    openNavigation(item.id, item.vendor_order);
-                  }}
-                  activeOpacity={0.7}
-                  style={[
-                    styles.deliverToClickable,
-                    {
-                      borderColor: deliverToBorder,
-                      backgroundColor: deliverToBg,
-                    },
-                  ]}
-                >
-                  <View style={styles.addressBlock}>
-                    <View style={styles.locationHeaderRow}>
-                      <Text
-                        style={[
-                          styles.addressLabel,
-                          { color: addressLabelColor },
-                        ]}
-                      >
-                        {t("deliverTo")}
-                      </Text>
-                      <View
-                        style={[
-                          styles.locationIndicator,
-                          {
-                            backgroundColor: locationPillBg,
-                            borderColor: locationPillBorder,
-                          },
-                        ]}
-                      >
-                        <Ionicons
-                          name="location-outline"
-                          size={10}
-                          color={locationPillText}
-                        />
-                        <Text
-                          style={[
-                            styles.locationIndicatorText,
-                            { color: locationPillText },
-                          ]}
-                        >
-                          {t("tapToTrack")}
-                        </Text>
-                      </View>
-                    </View>
-                    <Text
-                      style={[styles.customerName, { color: colors.text }]}
-                      numberOfLines={1}
-                    >
-                      {customerName}
-                    </Text>
-                    <Text
-                      style={[styles.addressText, { color: addressTextColor }]}
-                      numberOfLines={2}
-                    >
-                      {loadingLocations[item.id]
-                        ? t("loadingLocation")
-                        : getDeliveryAddress()}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              ) : (
-                <View style={styles.addressBlock}>
-                  <Text
-                    style={[styles.addressLabel, { color: addressLabelColor }]}
-                  >
-                    {t("deliverTo")}
-                  </Text>
-                  <Text
-                    style={[styles.customerName, { color: colors.text }]}
-                    numberOfLines={1}
-                  >
-                    {customerName}
-                  </Text>
-                  <Text
-                    style={[styles.addressText, { color: addressTextColor }]}
-                    numberOfLines={2}
-                  >
-                    {loadingLocations[item.id]
-                      ? t("loadingLocation")
-                      : getDeliveryAddress()}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
-
-          <View style={[styles.cardFooter, { borderTopColor: colors.border }]}>
-            <Text style={[styles.tapHintText, { color: colors.primary }]}>
-              {t("viewDetails")}
-            </Text>
-            <View
-              style={[styles.arrowCircle, { backgroundColor: colors.primary }]}
-            >
-              <Ionicons name="arrow-forward" size={16} color="#fff" />
-            </View>
-          </View>
-        </View>
-      </TouchableOpacity>
+        <ActivityIndicator size="large" color={brand} />
+      </View>
     );
-  };
+
+  if (!delivery) return null;
+  const action = NEXT_ACTION[delivery.status];
+
+  const isDeclined = delivery?.status === "declined";
+  const isExpired = delivery?.status === "expired";
+  const isOrderFailed =
+    delivery?.status === "failed" ||
+    delivery?.vendor_order_detail?.status?.toLowerCase?.() === "cancelled" ||
+    delivery?.vendor_order_detail?.status?.toLowerCase?.() === "rejected";
+
+  const effectiveStatus =
+    isDeclined || isExpired
+      ? "pending"
+      : isOrderFailed
+        ? "delivered"
+        : delivery.status;
+
+  const currentIndex = STATUS_ORDER.indexOf(effectiveStatus.toLowerCase());
+  const hasBottomActions =
+    delivery.status !== "delivered" &&
+    !isDeclined &&
+    !isExpired &&
+    !isOrderFailed &&
+    Boolean(action);
+  const orderDetail = delivery.vendor_order_detail;
+
+  const canDecline = delivery.status === "pending";
+
+  const companyName = isAmharic
+    ? orderDetail?.company?.name_am || delivery?.company_name || t("vendor")
+    : delivery?.company_name || orderDetail?.company?.name || t("vendor");
+
+  const customerDefault = delivery.customer_name || t("customer");
+  const customerAmField = (delivery as any).customer_name_am;
+  const customerNested = (delivery as any).customer;
+  const customerName =
+    getLocalName(customerDefault, customerAmField, customerNested) ||
+    customerDefault;
+
+  const subCategoryDefault = orderDetail?.company?.sub_category_name || "";
+  const subCategoryAm = (orderDetail?.company as any)?.sub_category_name_am;
+  const subCategoryName =
+    isAmharic && subCategoryAm ? subCategoryAm : subCategoryDefault;
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      edges={["top", "left", "right"]}
-    >
-      <StatusBar style={isDark ? "light" : "dark"} />
-      <Animated.View
-        style={{
-          flex: 1,
-          opacity: fadeAnim,
-          transform: [{ translateY: slideAnim }],
-        }}
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle="light-content" />
+
+      {/* --- HERO HEADER --- */}
+      <View
+        style={[styles.heroSection, { height: hasBottomActions ? 250 : 300 }]}
       >
-        <Animated.View
+        <Image
+          source={require("@/assets/images/order.jpg")}
+          style={styles.heroBg}
+        />
+        <View style={styles.heroOverlay} />
+        <SafeAreaView>
+          <View style={styles.topNav}>
+            <BackButton />
+            <View style={styles.headerInfo}>
+              <Text style={styles.heroOrderTitle}>
+                {t("orderNumber", {
+                  id: `${delivery?.vendor_order_detail?.master_order_id}-${delivery?.vendor_order}`,
+                })}
+              </Text>
+            </View>
+            <View></View>
+          </View>
+        </SafeAreaView>
+        <View
           style={[
-            styles.header,
+            styles.headerInfo,
             {
-              backgroundColor: colors.background,
-              opacity: fadeAnim,
-              transform: [{ translateY: slideAnim }],
+              position: "absolute",
+              bottom: 50,
+              left: 20,
+              backgroundColor: isDeclined
+                ? isDark
+                  ? "#3D1A1A"
+                  : "#FEF2F2"
+                : isExpired
+                  ? isDark
+                    ? "#3D2A1A"
+                    : "#FFFBEB"
+                  : vendorStatusColors[orderDetail?.status]?.bg ||
+                    (isDark ? "#3D1A1A" : "#FEF2F2"),
+              borderRadius: 20,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              zIndex: 1000,
+              borderWidth: 1,
+              borderColor: isDeclined
+                ? isDark
+                  ? "#5C2626"
+                  : "#FECACA"
+                : isExpired
+                  ? isDark
+                    ? "#5C3D20"
+                    : "#FDE68A"
+                  : isDark
+                    ? "#333333"
+                    : "transparent",
             },
           ]}
         >
-          <View>
-            <Text
-              style={[
-                styles.titleText,
-                { color: isDark ? colors.text : colors.primary },
-              ]}
-            >
-              {t("allOrders")}
-            </Text>
-          </View>
-        </Animated.View>
-
-        <Animated.View
-          style={{
-            marginBottom: 15,
-            backgroundColor: colors.background,
-            opacity: fadeAnim,
-            transform: [{ translateY: slideAnim }],
-          }}
-        >
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.tabsContainer}
+          <Text
+            style={{
+              color: isDeclined
+                ? isDark
+                  ? "#FCA5A5"
+                  : "#DC2626"
+                : isExpired
+                  ? isDark
+                    ? "#FCD34D"
+                    : "#D97706"
+                  : vendorStatusColors[orderDetail?.status]?.text ||
+                    (isDark ? "#FCA5A5" : "#DC2626"),
+              fontSize: 12,
+              fontWeight: "bold",
+              textTransform: "uppercase",
+            }}
           >
-            {STATUS_TABS.map((tab) => {
-              const count = getStatusCount(tab.value);
-              const isActive = activeTab === tab.value;
+            {String(
+              isDeclined
+                ? t("status.declined", "Declined")
+                : isExpired
+                  ? t("status.expired", "Expired")
+                  : t(
+                      `orderStatus.${orderDetail?.status}`,
+                      orderDetail?.status || "",
+                    ),
+            )}
+          </Text>
+        </View>
+      </View>
+
+      <ScrollView
+        style={[styles.contentScroll, { backgroundColor: colors.background }]}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingTop: 20,
+          paddingBottom: hasBottomActions
+            ? 140 + insets.bottom
+            : 20 + insets.bottom,
+        }}
+      >
+        {/* --- STATUS PIPELINE --- */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              borderWidth: isDark ? 1 : 0,
+            },
+          ]}
+        >
+          <View style={styles.progressContainer}>
+            {STATUS_ORDER.map((status, index) => {
+              const isCompleted = index < currentIndex;
+              const isCurrent = index === currentIndex;
+              const isFuture = index > currentIndex;
+              const isDeliveredCurrent = isCurrent && status === "delivered";
+
+              const isStepDeclined = isCurrent && index === 0 && isDeclined;
+              const isStepExpired = isCurrent && index === 0 && isExpired;
+              const isStepFailed = isDeliveredCurrent && isOrderFailed;
+
               return (
-                <TouchableOpacity
-                  key={tab.value}
-                  onPress={() => setActiveTab(tab.value)}
-                  style={[
-                    styles.tab,
-                    {
-                      backgroundColor: isDark ? colors.card : "#fff",
-                      borderColor: colors.border,
-                    },
-                    isActive && [
-                      styles.activeTab,
-                      {
-                        backgroundColor: colors.primary,
-                        borderColor: colors.primary,
-                      },
-                    ],
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.tabText,
-                     { color: isActive ? "#FFFFFF" : colors.textMuted }, 
-                    isActive && styles.activeTabText,
-                    ]}
-                  >
-                    {t(`tabs.${tab.value}`)}
-                  </Text>
-                  {count > 0 && (
+                <View key={status} style={styles.stepWrapper}>
+                  <View style={styles.nodeZone}>
+                    {index !== 0 && (
+                      <View
+                        style={[
+                          styles.progressLine,
+                          {
+                            backgroundColor: isCompleted
+                              ? "#16A34A"
+                              : isDark
+                                ? "#333333"
+                                : "#E5E7EB",
+                            left: "-50%",
+                            right: "50%",
+                          },
+                        ]}
+                      />
+                    )}
                     <View
                       style={[
-                        styles.badge,
-                        { backgroundColor: isDark ? "#3D2E5C" : "#F1F5F9" },
-                        isActive && styles.badgeActive,
+                        styles.stepIndicator,
+                        { backgroundColor: isDark ? "#1A1A1A" : "#fff" },
+                        isCompleted && styles.indicatorCompleted,
+                        isCurrent &&
+                          (isStepDeclined
+                            ? styles.indicatorFailed
+                            : isStepExpired
+                              ? styles.indicatorExpired
+                              : isStepFailed
+                                ? styles.indicatorFailed
+                                : isDeliveredCurrent
+                                  ? styles.indicatorCompleted
+                                  : styles.indicatorCurrent),
+                        isFuture && [
+                          styles.indicatorFuture,
+                          {
+                            borderColor: isDark ? "#333333" : "#E5E7EB",
+                            backgroundColor: isDark ? "#1A1A1A" : "#F9FAFB",
+                          },
+                        ],
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.badgeText,
-                          { color: colors.textMuted },
-                          isActive && styles.badgeTextActive,
-                        ]}
-                      >
-                        {count}
-                      </Text>
+                      <MaterialCommunityIcons
+                        name={
+                          (isCompleted
+                            ? "check-bold"
+                            : isStepDeclined
+                              ? "close-circle"
+                              : isStepExpired
+                                ? "clock-alert-outline"
+                                : isStepFailed
+                                  ? "close-circle"
+                                  : STATUS_CONFIG[status]?.icon ||
+                                    "circle-outline") as any
+                        }
+                        size={isCurrent ? 16 : 12}
+                        color={
+                          isFuture
+                            ? isDark
+                              ? "#666666"
+                              : "#9CA3AF"
+                            : isStepDeclined || isStepExpired || isStepFailed
+                              ? "#FFFFFF"
+                              : "#fff"
+                        }
+                      />
+                      {isCurrent && (
+                        <View
+                          style={[
+                            styles.pulseRing,
+                            isStepDeclined
+                              ? styles.pulseRingFailed
+                              : isStepExpired
+                                ? styles.pulseRingExpired
+                                : isStepFailed
+                                  ? styles.pulseRingFailed
+                                  : isDeliveredCurrent
+                                    ? styles.pulseRingCompleted
+                                    : null,
+                          ]}
+                        />
+                      )}
                     </View>
-                  )}
-                </TouchableOpacity>
+                  </View>
+                  <Text
+                    style={[
+                      styles.stepLabel,
+                      { color: isDark ? colors.textMuted : "#94A3B8" },
+                      isCurrent && {
+                        color: isStepDeclined
+                          ? isDark
+                            ? "#FCA5A5"
+                            : "#DC2626"
+                          : isStepExpired
+                            ? isDark
+                              ? "#FCD34D"
+                              : "#D97706"
+                            : isStepFailed
+                              ? isDark
+                                ? "#FCA5A5"
+                                : "#DC2626"
+                              : isDeliveredCurrent
+                                ? isDark
+                                  ? "#86EFAC"
+                                  : "#16A34A"
+                                : "#F59E0B",
+                        fontWeight: "900",
+                      },
+                    ]}
+                  >
+                    {isStepDeclined
+                      ? t("status.declined", "Declined")
+                      : isStepExpired
+                        ? t("status.expired", "Expired")
+                        : isStepFailed
+                          ? t("status.failed", "Failed")
+                          : status === "out_for_delivery"
+                            ? t("status.inTransit")
+                            : status === "pending"
+                              ? t("status.assigned")
+                              : status === "delivered"
+                                ? t("status.completed")
+                                : t(`status.${status}`)}
+                  </Text>
+                </View>
               );
             })}
-          </ScrollView>
-        </Animated.View>
-
-        {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator size="large" color={brand} />
           </View>
-        ) : (
-          <FlatList
-            data={deliveries}
-            keyExtractor={(item) => item.id.toString()}
-            renderItem={renderDeliveryCard}
-            contentContainerStyle={styles.listContent}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                tintColor={brand}
-                colors={[brand]}
-              />
-            }
-            ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <MaterialCommunityIcons
-                  name="package-variant-closed"
-                  size={80}
-                  color={brand}
+        </View>
+
+        {/* --- NEW: DECLINE BUTTON SECTION --- */}
+        {canDecline && (
+          <TouchableOpacity
+            style={[
+              styles.declineBtn,
+              {
+                backgroundColor: isDark ? "#3D1A1A" : "#FEF2F2",
+                borderColor: isDark ? "#5C2626" : "#FECACA",
+              },
+            ]}
+            onPress={() => setDeclineModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <MaterialCommunityIcons
+              name="close-circle-outline"
+              size={20}
+              color={isDark ? "#FCA5A5" : "#DC2626"}
+            />
+            <Text
+              style={[
+                styles.declineBtnText,
+                { color: isDark ? "#FCA5A5" : "#DC2626" },
+              ]}
+            >
+              {t("declineAssignment")}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {/* --- VENDOR & CUSTOMER CARDS --- */}
+        <View style={styles.dualCardRow}>
+          <View
+            style={[
+              styles.miniCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+                borderWidth: isDark ? 1 : 0,
+              },
+              { borderLeftColor: brand, borderLeftWidth: 4 },
+            ]}
+          >
+            <Text style={[styles.miniLabel, { color: colors.textMuted }]}>
+              {t("pickupFrom")}
+            </Text>
+            <Text
+              style={[styles.miniTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {companyName}
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.miniAction,
+                { backgroundColor: isDark ? "#1A1A1A" : "#6750A4" },
+              ]}
+            >
+              <Text style={[styles.miniActionText, { color: brand }]}>
+                {isAmharic
+                  ? t("store")
+                  : delivery.vendor_order_detail.company.business_type}
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <View
+            style={[
+              styles.miniCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.border,
+                borderWidth: isDark ? 1 : 0,
+              },
+              {
+                borderLeftColor: "#10B981",
+                borderLeftWidth: 4,
+                position: "relative",
+              },
+            ]}
+          >
+            <Text style={[styles.miniLabel, { color: colors.textMuted }]}>
+              {t("deliverTo")}
+            </Text>
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "flex-start",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              {delivery.customer_image ? (
+                <Image
+                  source={{ uri: delivery.customer_image }}
+                  style={styles.customerImage}
                 />
-                <Text
+              ) : (
+                <View
                   style={[
-                    styles.emptyTitle,
-                    { color: isDark ? colors.text : "#6750A4" },
+                    styles.customerImage,
+                    { backgroundColor: isDark ? "#1A1A1A" : "transparent" },
                   ]}
                 >
-                  {t("noAssignments")}
-                </Text>
-                <Text
-                  style={[styles.emptySubtitle, { color: colors.textMuted }]}
-                >
-                  {t("newOrdersWillAppear")}
-                </Text>
-              </View>
-            }
-          />
-        )}
-      </Animated.View>
+                  <MaterialIcons name="person" size={24} color="#10B981" />
+                </View>
+              )}
+              <Text
+                style={[styles.miniTitle, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {customerName}
+              </Text>
+            </View>
+            <View style={{ position: "absolute", bottom: 8, right: 8 }}>
+              <TouchableOpacity
+                style={[
+                  styles.miniAction,
+                  {
+                    backgroundColor: "#13a132ff",
+                    paddingVertical: 8,
+                    paddingHorizontal: 8,
+                    borderRadius: 144,
+                  },
+                ]}
+                onPress={() =>
+                  Linking.openURL(`tel:${delivery.customer_phone}`)
+                }
+              >
+                <Ionicons name="call" size={14} color="#ffffff" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
 
-      {/* ── Decline Confirmation Modal ── */}
+        {/* --- DELIVERY DESTINATION & SPECIFIC ADDRESS CARD --- */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              borderWidth: isDark ? 1 : 0,
+            },
+          ]}
+        >
+          <View style={styles.cardHeaderRow}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Ionicons name="location" size={14} color="#67504" />
+              <Text style={[styles.cardLabel, { color: colors.textMuted }]}>
+                {t("deliveryDestination", "DELIVERY DESTINATION")}
+              </Text>
+            </View>
+          </View>
+
+          {/* General Area */}
+          <Text
+            style={{
+              fontSize: 14,
+              fontWeight: "600",
+              color: colors.text,
+              marginBottom: 8,
+            }}
+          >
+            {delivery.customer_neighborhood ||
+              delivery.customer_address ||
+              t("customerLocation", "Customer Location")}
+          </Text>
+
+          {/* Specific Address / House Number callout box */}
+          <View
+            style={{
+              backgroundColor: isDark
+                ? delivery.customer_house_number
+                  ? "#1C2E24"
+                  : "#1A1A1A"
+                : delivery.customer_house_number
+                  ? "#F0FDF4"
+                  : "#F8FAFC",
+              borderColor: isDark
+                ? delivery.customer_house_number
+                  ? "#10B981"
+                  : "#333"
+                : delivery.customer_house_number
+                  ? "#A7F3D0"
+                  : "#E2E8F0",
+              borderWidth: 1,
+              borderRadius: 14,
+              padding: 12,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <View
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: delivery.customer_house_number
+                  ? isDark
+                    ? "#064E3B"
+                    : "#DCFCE7"
+                  : isDark
+                    ? "#2A2A2A"
+                    : "#F1F5F9",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons
+                name="home"
+                size={16}
+                color={
+                  delivery.customer_house_number ? "#10B981" : colors.textMuted
+                }
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: "700",
+                  color: delivery.customer_house_number
+                    ? isDark
+                      ? "#6EE7B7"
+                      : "#047857"
+                    : colors.textMuted,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                }}
+              >
+                {t("specificAddress", "Specific Address / House No.")}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "700",
+                  color: delivery.customer_house_number
+                    ? colors.text
+                    : colors.textMuted,
+                  marginTop: 2,
+                }}
+              >
+                {delivery.customer_house_number ||
+                  t("noSpecificAddress", "Not specified (rely on GPS pin)")}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* --- ITEM LIST --- */}
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+              borderWidth: isDark ? 1 : 0,
+            },
+          ]}
+        >
+          <View style={styles.cardHeaderRow}>
+            <Text style={[styles.cardLabel, { color: colors.textMuted }]}>
+              {t("orderItems", { count: orderDetail?.items?.length || 0 })}
+            </Text>
+            <View
+              style={[
+                styles.categoryBadge,
+                { backgroundColor: isDark ? "#1A1A1A" : "#F1F5F9" },
+              ]}
+            >
+              <Text style={[styles.categoryText, { color: colors.textMuted }]}>
+                {subCategoryName}
+              </Text>
+            </View>
+          </View>
+
+          {orderDetail?.items?.map((item: any, index: number) => (
+            <View
+              key={item.id}
+              style={[
+                styles.itemRow,
+                { borderBottomColor: itemBorder },
+                index === orderDetail.items.length - 1 && {
+                  borderBottomWidth: 0,
+                },
+              ]}
+            >
+              <Image
+                source={{
+                  uri:
+                    item.product_image ||
+                    "https://images.unsplash.com/photo-1509440159596-0249088772ff?q=80&w=200&auto=format&fit=crop",
+                }}
+                style={[
+                  styles.itemImage,
+                  { backgroundColor: isDark ? "#1A1A1A" : "#F8FAFC" },
+                ]}
+              />
+              <View style={styles.itemInfo}>
+                <Text style={[styles.itemTitle, { color: colors.text }]}>
+                  {item.title}
+                </Text>
+                <View style={styles.itemPriceRow}>
+                  <Text style={[styles.itemQty, { color: brand }]}>
+                    {t("qty")}: {item.qty}
+                  </Text>
+                  <Text style={[styles.itemPrice, { color: colors.text }]}>
+                    {item.unit_price} {orderDetail?.tax_invoice?.currency}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          ))}
+
+          {/* --- BILLING SUMMARY --- */}
+          <View style={[styles.billingSection, { borderTopColor: itemBorder }]}>
+            <View style={styles.billingRow}>
+              <Text style={[styles.billingText, { color: colors.textMuted }]}>
+                {t("subtotal")}
+              </Text>
+              <Text style={[styles.billingValue, { color: colors.text }]}>
+                {orderDetail?.subtotal} {orderDetail?.tax_invoice?.currency}
+              </Text>
+            </View>
+            <View style={styles.billingRow}>
+              <Text style={[styles.billingText, { color: colors.textMuted }]}>
+                {t("deliveryFee")}
+              </Text>
+              <Text style={[styles.billingValue, { color: colors.text }]}>
+                {orderDetail?.delivery_fee ?? delivery?.delivery_fee ?? "0.00"}{" "}
+                {orderDetail?.tax_invoice?.currency}
+              </Text>
+            </View>
+            <View style={[styles.billingRow, styles.totalRow]}>
+              <Text style={[styles.totalText, { color: colors.text }]}>
+                {t("totalAmount")}
+              </Text>
+              <Text style={[styles.totalValue, { color: brand }]}>
+                {orderDetail?.amount} {orderDetail?.tax_invoice?.currency}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {!hasBottomActions && <View style={{ height: insets.bottom + 20 }} />}
+      </ScrollView>
+
+      {/* --- FLOATING TRACKING BUTTON --- */}
+      {["out_for_delivery", "pending"].includes(delivery.status) && (
+        <TouchableOpacity
+          onPress={() => {
+            const isPending = delivery.status === "pending";
+            const url = isPending
+              ? `/delivery/tracking?id=${delivery.id}&order_id=${delivery.vendor_order}&viewOnly=true`
+              : `/delivery/tracking?id=${delivery.id}&order_id=${delivery.vendor_order}`;
+            router.push(url);
+          }}
+          style={[
+            styles.trackingFloatingBtn,
+            {
+              bottom: 120 + insets.bottom,
+              backgroundColor: brand,
+              shadowColor: isDark ? "transparent" : "#6750A4",
+            },
+          ]}
+        >
+          <FontAwesome6
+            name="route"
+            size={18}
+            color={isDark ? "#ffff" : "#fff"}
+          />
+          <Text
+            style={[
+              styles.trackingFloatingText,
+              { color: isDark ? "#ffff" : "#fff" },
+            ]}
+          >
+            {delivery.status === "pending"
+              ? t("viewDirection")
+              : t("trackOrder")}
+          </Text>
+        </TouchableOpacity>
+      )}
+
+      {/* --- BOTTOM ACTION HUB --- */}
+      {hasBottomActions && (
+        <View
+          style={[
+            styles.bottomHub,
+            {
+              backgroundColor: colors.card,
+              borderTopColor: colors.border,
+              borderTopWidth: isDark ? 1 : 0,
+              paddingBottom: 20 + insets.bottom,
+              paddingTop: 20,
+            },
+          ]}
+        >
+          {action && (
+            <SlideToConfirm
+              label={t(`actions.${delivery.status}`)}
+              color={action.color}
+              icon={action.icon}
+              onConfirm={handleStatusUpdate}
+              isLoading={updating}
+            />
+          )}
+        </View>
+      )}
+
+      {/* --- DECLINE CONFIRMATION MODAL --- */}
       <Modal
         visible={declineModalVisible}
         transparent
@@ -826,7 +923,7 @@ export default function OrdersScreen() {
             <View
               style={[
                 styles.modalIconWrapper,
-                { backgroundColor: modalIconBg },
+                { backgroundColor: isDark ? "#3D1A1A" : "#FEF2F2" },
               ]}
             >
               <MaterialCommunityIcons
@@ -848,7 +945,7 @@ export default function OrdersScreen() {
                 style={[
                   styles.modalCancelBtn,
                   {
-                    backgroundColor: isDark ? colors.surface : "#F1F5F9",
+                    backgroundColor: isDark ? "#1A1A1A" : "#F1F5F9",
                     borderColor: colors.border,
                   },
                 ]}
@@ -863,9 +960,7 @@ export default function OrdersScreen() {
               <TouchableOpacity
                 style={[
                   styles.modalConfirmBtn,
-                  {
-                    backgroundColor: isDark ? "#B91C1C" : "#DC2626",
-                  },
+                  { backgroundColor: isDark ? "#B91C1C" : "#DC2626" },
                 ]}
                 onPress={confirmDecline}
                 disabled={isDeclining}
@@ -880,259 +975,284 @@ export default function OrdersScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff" },
-  header: {
-    paddingHorizontal: 20,
-    paddingVertical: 5,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: "#fff",
-  },
-  welcomeText: { color: "#94A3B8", fontSize: 14, fontWeight: "500" },
-  titleText: { color: "#6750A4", fontSize: 20, fontWeight: "800" },
-  tabsContainer: { paddingHorizontal: 20, paddingTop: 3 },
-  tab: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 20,
-    backgroundColor: "#fff",
-    marginRight: 10,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  activeTab: { backgroundColor: "#6750A4", borderColor: "#6750A4" },
-  tabText: { color: "#64748B", fontWeight: "600" },
-  activeTabText: { color: "#fff" },
-  badge: {
-    backgroundColor: "#F1F5F9",
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 10,
-    minWidth: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeActive: {
-    backgroundColor: "rgba(255,255,255,0.25)",
-  },
-  badgeText: {
-    color: "#64748B",
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  badgeTextActive: {
-    color: "#fff",
-  },
-  listContent: { paddingHorizontal: 20, paddingBottom: 20, paddingTop: 5 },
-  card: {
-    backgroundColor: "#fff",
-    borderRadius: 20,
-    padding: 0,
-    marginBottom: 14,
-    flexDirection: "row",
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "#F1F5F9",
-  },
-  cardContent: {
+  container: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 10,
+    backgroundColor: "#F8FAFC",
   },
-  verticalLine: {
-    width: 3.5,
-    alignSelf: "stretch",
-    backgroundColor: "#ffffff",
-    borderRadius: 2,
-    opacity: 0.6,
-    marginVertical: 8,
+  loaderContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
+
+  heroSection: { position: "relative" },
+  heroBg: { width: "100%", height: "100%", position: "absolute" },
+  heroOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.5)",
   },
-  cardHeader: {
+  topNav: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 12,
-  },
-  orderIdText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#6750A4",
-    letterSpacing: -0.2,
-  },
-  timeText: { fontSize: 12, color: "#94A3B8", marginTop: 2 },
-  statusBadge: {
-    flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 40,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: "rgba(0,0,0,0.04)",
+    paddingHorizontal: 20,
   },
-  statusText: {
-    fontSize: 10,
-    fontWeight: "700",
-    textTransform: "uppercase",
-    letterSpacing: 0.3,
+  glassCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#ffffff",
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#6750A4",
+  },
+  headerInfo: { alignItems: "center" },
+  heroOrderTitle: { color: "#fff", fontSize: 18, fontWeight: "900" },
+  heroInvoiceTitle: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 12,
+    fontWeight: "600",
+    marginTop: 2,
   },
 
-  // Small Decline Button Styles
-  smallDeclineBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
+  contentScroll: {
+    marginTop: -35,
+    borderTopLeftRadius: 35,
+    borderTopRightRadius: 35,
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 16,
+    position: "relative",
+  },
+
+  card: {
+    backgroundColor: "#fff",
+    borderRadius: 24,
+    padding: 16,
+    marginBottom: 12,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  cardLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#94A3B8",
+    letterSpacing: 1.2,
+  },
+  cardHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 15,
+  },
+  categoryBadge: {
+    backgroundColor: "#F1F5F9",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  categoryText: { fontSize: 10, fontWeight: "700", color: "#64748B" },
+
+  declineBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "#FEF2F2",
     borderWidth: 1,
     borderColor: "#FECACA",
+    borderRadius: 16,
+    paddingVertical: 14,
+    marginBottom: 12,
+    gap: 8,
   },
-  smallDeclineText: {
+  declineBtnText: {
     color: "#DC2626",
-    fontSize: 10,
-    fontWeight: "700",
-    textTransform: "uppercase",
-  },
-
-  routeContainer: { flexDirection: "row", marginBottom: 15 },
-  routeIcons: {
-    alignItems: "center",
-    width: 52,
-    marginRight: 0,
-    paddingVertical: 5,
-  },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  line: { width: 2, flex: 1, backgroundColor: "#E2E8F0", marginVertical: 4 },
-  addressContainer: { flex: 1, gap: 16 },
-  addressBlock: { gap: 2 },
-  addressLabel: {
-    fontSize: 9,
-    color: "#8B7BB5",
-    fontWeight: "600",
-    letterSpacing: 0.3,
-    textTransform: "uppercase",
-  },
-  companyName: {
     fontSize: 14,
-    fontWeight: "600",
-    color: "#1E293B",
-    letterSpacing: -0.2,
-  },
-  customerName: {
-    fontSize: 15,
     fontWeight: "700",
-    color: "#0F172A",
-    letterSpacing: -0.2,
   },
 
-  locationIconWrapper: {
-    position: "relative",
-    width: 52,
-    height: 52,
-    justifyContent: "center",
-    alignItems: "center",
+  dualCardRow: { flexDirection: "row", gap: 10, marginBottom: 12 },
+  miniCard: {
+    flex: 1,
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    padding: 12,
+    elevation: 2,
   },
-  deliverToClickable: {
-    padding: 10,
-    paddingLeft: 44,
-    borderRadius: 12,
-    marginLeft: -44,
-    marginRight: -8,
-    borderWidth: 1.5,
-    borderColor: "#f9d4d4",
-    borderStyle: "dashed",
-    backgroundColor: "rgba(239, 68, 68, 0.04)",
+  miniLabel: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: "#94A3B8",
+    marginBottom: 4,
   },
-  locationHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+  miniTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#1E293B",
+    marginBottom: 8,
   },
-  locationIndicator: {
+  miniAction: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#6750A410",
+    alignSelf: "flex-start",
     paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#FEE2E2",
+    paddingVertical: 4,
+    borderRadius: 6,
   },
-  locationIndicatorText: {
-    color: "#EF4444",
+  miniActionText: { fontSize: 10, fontWeight: "700", color: "#6750A4" },
+
+  progressContainer: { flexDirection: "row", justifyContent: "space-between" },
+  stepWrapper: { flex: 1, alignItems: "center" },
+  nodeZone: {
+    height: 32,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  progressLine: {
+    position: "absolute",
+    height: 3,
+    width: "100%",
+    top: "50%",
+    marginTop: -1.5,
+    zIndex: -1,
+  },
+  stepIndicator: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: "center",
+    alignItems: "center",
+    borderWidth: 2,
+    backgroundColor: "#fff",
+    zIndex: 2,
+  },
+  indicatorCompleted: { backgroundColor: "#16A34A", borderColor: "#16A34A" },
+  indicatorCurrent: { backgroundColor: "#F59E0B", borderColor: "#F59E0B" },
+  indicatorFailed: { backgroundColor: "#DC2626", borderColor: "#DC2626" },
+  indicatorExpired: { backgroundColor: "#D97706", borderColor: "#D97706" },
+  indicatorFuture: { borderColor: "#E5E7EB", backgroundColor: "#F9FAFB" },
+  pulseRing: {
+    position: "absolute",
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#F59E0B",
+    opacity: 0.4,
+  },
+  pulseRingCompleted: { borderColor: "#16A34A" },
+  pulseRingFailed: { borderColor: "#DC2626" },
+  pulseRingExpired: { borderColor: "#D97706" },
+  stepLabel: {
     fontSize: 8,
-    fontWeight: "500",
-    textTransform: "uppercase",
-    letterSpacing: 0.3,
+    color: "#94A3B8",
+    marginTop: 4,
+    fontWeight: "600",
+    textAlign: "center",
   },
 
-  addressText: {
-    fontSize: 12,
-    color: "#64748B",
-    fontWeight: "500",
-    letterSpacing: 0.1,
+  itemRow: {
+    flexDirection: "row",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+    gap: 12,
   },
-  cardFooter: {
+  itemImage: {
+    width: 60,
+    height: 60,
+    borderRadius: 12,
+    backgroundColor: "#F8FAFC",
+  },
+  itemInfo: { flex: 1, justifyContent: "center" },
+  itemTitle: { fontSize: 14, fontWeight: "700", color: "#1E293B" },
+  itemSku: { fontSize: 11, color: "#94A3B8", marginTop: 2 },
+  itemPriceRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 6,
+  },
+  itemQty: { fontSize: 12, fontWeight: "800", color: "#6750A4" },
+  itemPrice: { fontSize: 13, fontWeight: "700", color: "#475569" },
+
+  billingSection: {
+    marginTop: 15,
+    paddingTop: 15,
     borderTopWidth: 1,
     borderTopColor: "#F1F5F9",
-    paddingTop: 10,
-    marginTop: 4,
+  },
+  billingRow: {
     flexDirection: "row",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
+    marginBottom: 6,
+  },
+  billingText: { fontSize: 13, color: "#64748B" },
+  billingValue: { fontSize: 13, fontWeight: "600", color: "#1E293B" },
+  totalRow: { marginTop: 4, paddingTop: 10 },
+  totalText: { fontSize: 16, fontWeight: "900", color: "#1E293B" },
+  totalValue: { fontSize: 18, fontWeight: "900", color: "#6750A4" },
+
+  trackingFloatingBtn: {
+    position: "absolute",
+    bottom: 120,
+    right: 20,
+    backgroundColor: "#6750A4",
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 30,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    elevation: 5,
+    shadowColor: "#6750A4",
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+  },
+  trackingFloatingText: { color: "#fff", fontSize: 14, fontWeight: "800" },
+
+  bottomHub: {
+    position: "absolute",
+    bottom: 0,
+    width: width,
+    backgroundColor: "#fff",
+    padding: 20,
+    paddingBottom: 20,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -5 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 10,
+  },
+  primaryBtn: {
+    height: 56,
+    borderRadius: 118,
+    flexDirection: "row",
+    justifyContent: "center",
     alignItems: "center",
     gap: 10,
   },
-  tapHintText: {
-    color: "#6750A4",
-    fontWeight: "600",
-    fontSize: 12,
-    letterSpacing: 0.2,
-  },
-  arrowCircle: {
-    padding: 8,
-    borderRadius: 24,
-    backgroundColor: "#6750A4",
-    shadowColor: "#6750A4",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  footerAction: { flexDirection: "row", alignItems: "center", gap: 6 },
-  footerActionText: { color: "#6750A4", fontWeight: "700", fontSize: 14 },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
-  emptyContainer: {
-    alignItems: "center",
+  primaryBtnText: { color: "#fff", fontSize: 16, fontWeight: "900" },
+  customerImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: "#10B981",
     justifyContent: "center",
-    marginTop: 80,
-    paddingHorizontal: 40,
-  },
-  emptyTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#6750A4",
-    marginTop: 20,
-    textAlign: "center",
-  },
-  emptySubtitle: {
-    fontSize: 14,
-    color: "#94A3B8",
-    marginTop: 6,
-    textAlign: "center",
-    lineHeight: 20,
+    alignItems: "center",
   },
 
-  // Modal Styles
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.5)",
